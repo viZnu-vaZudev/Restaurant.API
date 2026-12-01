@@ -7,14 +7,16 @@ Start with [project context](docs/project/context.md), [workflow](docs/project/w
 These rules apply to the Orchestrator and every agent, subagent, skill, script, and automated workflow in this and future phases.
 
 1. Never push directly to `main`.
-2. Always create a dedicated feature branch for approved work.
-3. Submit completed changes through a pull request.
+2. Create a dedicated feature branch from the verified upstream base and publish it only to the corresponding AI fork.
+3. Submit completed changes through an authorized pull request from the AI fork to the matching upstream.
 4. Never merge, squash-merge, or rebase-merge a pull request.
 5. Never enable automatic merging.
 6. Never bypass or modify branch protection rules.
-7. Never approve your own requirements or pull requests.
+7. Reserve requirement approval and upstream PR approval for the human owner.
 8. Wait for explicit human approval of the exact requirement version before implementing it.
 9. Reserve all pull request merging for the human owner.
 10. Stop and report any governance violation immediately.
 
-The existing GitHub rulesets remain active with zero mandatory approvals under the Phase 0A exception. Codex uses the owner's GitHub identity. Explicit human approval and human-only merging are workflow restrictions because GitHub cannot distinguish the human owner from Codex acting under that identity. Obtain explicit authorization before publishing a pull request. Preserve the evidence of that authorization separately from requirement approval.
+The human owner is `viZnu-vaZudev`. Codex uses `vvvazudev-dev` for GitHub. The originals are `viZnu-vaZudev/Restaurant.API` and `viZnu-vaZudev/Restaurant.UI`. The writable development forks are `vvvazudev-dev/Restaurant.API` and `vvvazudev-dev/Restaurant.UI`. Obtain and verify an owner-authored decision on the exact requirement version before implementation. Obtain explicit authorization before publishing a pull request and record it separately.
+
+Verify the authenticated identity and repository pairing before work and before remote mutations. Stop dependent work and report any unexpected or unverifiable identity, callable owner connection, or incorrect repository or PR direction. Keep owner sign-in and merging outside the agent-accessible browser context. Follow the canonical API workflow for approval verification, fork synchronization, and publication.

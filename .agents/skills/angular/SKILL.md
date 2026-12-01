@@ -9,7 +9,7 @@ Read the root AGENTS.md in the API checkout and the target checkout, the shared 
 
 ## Inputs
 
-Verify the approved scope, UI checkout and base SHA, allowed paths, design handoff, Angular standards, and contract revision.
+Verify the approved scope, UI fork checkout, assigned feature branch, verified upstream base SHA, allowed paths, design handoff, Angular standards, and contract revision.
 
 ## Procedure
 

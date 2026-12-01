@@ -13,8 +13,10 @@ Use the same field names in native messages and durable records. The sender supp
 | Timestamp (UTC ISO 8601) | |
 | State | assigned, acknowledged, blocked, or delivered |
 | Requirement ID and version | |
-| Human approval source | |
-| Repository, base SHA, and dedicated branch | |
+| Verified human approval source and requirement reference | |
+| Canonical upstream and verified base SHA | |
+| AI fork and dedicated feature branch | |
+| Intended PR base and head | |
 | Allowed paths | |
 | Inputs and dependencies | |
 | API contract revision and landing order, if applicable | |

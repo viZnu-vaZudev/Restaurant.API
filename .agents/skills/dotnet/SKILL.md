@@ -9,7 +9,7 @@ Read the root AGENTS.md in the API checkout and the target checkout, the shared 
 
 ## Inputs
 
-Verify the approved scope, API checkout and base SHA, allowed paths, contract, and .NET and database standards.
+Verify the approved scope, API fork checkout, assigned feature branch, verified upstream base SHA, allowed paths, contract, and .NET and database standards.
 
 ## Procedure
 

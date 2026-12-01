@@ -1,8 +1,9 @@
 # Owner decision for <id> · vNN
 
-- Exact requirement version and link:
+- Exact requirement version and immutable reference:
 - Decision: approved or rejected
-- Human owner:
+- Verified human owner (GitHub login and stable ID when available):
+- How authorship was verified:
 - Decided at (UTC):
 - Source link or auditable conversation reference:
 - Explicit approval or rejection statement:
