@@ -5,7 +5,7 @@
 
 ## Decision
 
-Extend the Stage 1 report-only workflow using public GitHub reads, owner-authored decisions, and requirement bytes pinned to upstream API commits. Keep the upstream owner-only dispatch gate, read-only permissions, four repository IDs, and trusted workflow revision. Separate readiness, publication authorization, and existing PR metadata verdicts. The Business Analyst generates copy-ready comments. The owner posts each decision and alone merges upstream.
+Extend the Stage 1 report-only workflow using public GitHub reads, owner-authored decisions, and requirement bytes pinned to upstream API commits. Keep the upstream owner-only dispatch gate, read-only permissions, four repository IDs, and trusted workflow revision. Separate readiness, publication authorization, and existing PR metadata verdicts. Overall PR acceptance requires all three to pass. Require a current owner completion attestation for dependencies and support fresh Ready and completion withdrawals. The Business Analyst generates copy-ready comments. The owner posts each decision and alone merges upstream.
 
 Code and evidence remain inside the existing repository structure and GitHub-hosted workflow. The implementation has no publisher, private credential, or execution path for fork code. Preserve [Decision 0003](0003-phase-0a-1-identity-isolation.md) and earlier historical records.
 

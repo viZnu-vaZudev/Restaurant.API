@@ -1,6 +1,6 @@
 # Phase 0C report-only rehearsal
 
-The runner evaluates synthetic observations and records the decisions it would make. It has no network client, publisher, merge operation, or access to owner credentials. An ALLOW result is a fixture outcome. Live GitHub identity, approval provenance, readiness, dependency evidence, and publication authorization are outside this rehearsal.
+Synthetic mode evaluates fixture evidence without reading GitHub. Live mode reads public GitHub evidence. Both modes report decisions and have no publisher, merge operation, or access to owner credentials.
 
 ## Run in Cloud
 
@@ -38,7 +38,7 @@ The same owner-dispatched workflow offers **synthetic** and **live** modes. Live
 6. After implementing and reviewing a candidate, get separate permission to push its branch to the matching fork if needed. The Business Analyst generates the publication comment against the **pushed** branch. The owner reviews the exact base/head pair and pastes the generated comment. Dispatch again using the fork branch in **head**. After separately authorized PR publication, dispatch with the upstream PR number in **pr** to verify its actual metadata and that publication authorization predated creation. Only the human merges.
 7. For changed requirements, merge the new version and update the canonical manifest through documentation PRs. Post fresh approval, Ready, and publication decisions as needed. For a withdrawal, post a new owner-authored withdrawal comment and preserve prior comments. An updated candidate or base SHA requires fresh publication authorization.
 
-The manifest has exactly these keys. The `scope` map contains approved file paths keyed by upstream repository. Dependencies use canonical issue number, exact version, full commit SHA, and requirement SHA-256.
+The manifest has exactly these keys. The `scope` map contains approved file paths keyed by upstream repository. Dependencies use canonical issue number, exact version, full commit SHA, and requirement SHA-256. The dependency must also have a current owner approval and Ready decision, plus a newer owner-authored `complete` comment tied to that exact requirement and Ready comment. The owner posts completion after reviewing the completed work. An open or closed dependency issue can carry that evidence. Matching bytes, Ready alone, or issue closure cannot establish completion. Missing completion is UNVERIFIED. A later `withdraw-completion` blocks dependent work until the owner posts fresh completion evidence.
 
 ```json
 {
@@ -58,14 +58,20 @@ The Business Analyst runs these from the API checkout in Cloud, replacing `42` a
 ```sh
 timeout 105s python3 -B tools/phase0c/prepare_comment.py approve 42 API
 timeout 105s python3 -B tools/phase0c/prepare_comment.py ready 42 API
+timeout 105s python3 -B tools/phase0c/prepare_comment.py withdraw-ready 42 API
+timeout 105s python3 -B tools/phase0c/prepare_comment.py complete 42 API
+timeout 105s python3 -B tools/phase0c/prepare_comment.py withdraw-completion 42 API
 timeout 105s python3 -B tools/phase0c/prepare_comment.py publish 42 API --head phase-0c/test/example
 ```
 
-Copy the generated text exactly, including its first line. Post each decision as a **new comment**, outside a Markdown code fence. To withdraw, ask the Business Analyst to generate a fresh comment with `withdraw` or `withdraw-publication`. The payload binds the decision to the document commit, exact byte hash, and active manifest hash. Ready links to the approval comment ID, and publication links to Ready and the reviewed base/head commits.
+Copy the generated text exactly, including its first line. Post each decision as a **new comment**, outside a Markdown code fence. Ask the Business Analyst to generate the relevant withdrawal comment. After a Ready withdrawal, the owner must post fresh Ready and publication comments to authorize subsequent work. An older publication comment cannot satisfy a new Ready decision. The payload binds the decision to the document commit, exact byte hash, and active manifest hash. Ready links to the approval comment ID, and publication links to Ready and the reviewed base/head commits.
 
 ### Reading reports and limits
 
-- `readiness`, `publication`, and `pr_validation` are separate. ALLOW describes the evidence observed for that decision. A missing PR is UNVERIFIED for PR validation during pre-publication review. The PR metadata decision alone does not attest approval or scope.
+- `readiness` evaluates requirement and dependency evidence. `publication` evaluates separate owner authorization and candidate scope. `pr_metadata` evaluates the actual PR author, state, route, and revisions. A missing PR makes metadata UNVERIFIED during pre-publication review.
+- `pr_acceptance` is ALLOW only when all three checks are ALLOW. Any BLOCK blocks acceptance. Otherwise incomplete evidence leaves it UNVERIFIED. This is a report-only verdict and cannot merge the PR.
+- Dependency completion verifies the owner's attestation and its link to the current Ready decision. It does not independently establish which implementation commits were merged or verify those commits' test results.
+- Invalid JSON, partial response bodies, inaccessible records, inconsistent pagination, and unexpected validation failures cannot produce ALLOW. An unexpected failure produces a redacted UNVERIFIED report when the process can finish. A hard timeout or canceled job may prevent artifact creation.
 - Publication checks require the fork head to contain the current upstream base. Scope is evaluated from complete commit trees. Both ends of a rename appear as changed paths, and changed symlinks or submodules block publication. Incomplete trees, inaccessible records, unsupported files, and changing snapshots are non-ALLOW.
 - An owner comment whose GitHub update time differs from its creation time never authorizes work. An observed edit invalidates earlier decisions until fresh comments are posted. GitHub's public REST view has timestamp granularity and does not expose deleted comments or complete edit history. It cannot attest that a comment was never changed in a way absent from the API response. Use new comments and preserve the issue history.
 - Live reads have a 50-request budget, a shared three-retry limit, and a 90-second reader deadline. The hosted step has a 105-second process limit. Five comment pages, four levels of requirement traversal, and response size limits protect the run. Larger evidence sets or API rate limits may yield UNVERIFIED.

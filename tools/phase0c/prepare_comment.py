@@ -21,6 +21,9 @@ def prepare(check, kind):
         require(approval["decision"] == "approve" and all(approval[key] == value for key, value in record.items()),
                 "matching_approval_required")
         record["approval_id"] = approval_id
+    if kind == "complete":
+        _, _, _, _, (_, ready) = check.requirement(check.issue, main)
+        record["ready_id"] = ready[1]
     if kind in {"publish", "withdraw-publication"}:
         if kind == "publish":
             _, _, _, _, (_, ready) = check.requirement(check.issue, main)
@@ -36,7 +39,8 @@ def prepare(check, kind):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("decision", choices=["approve", "ready", "publish", "withdraw", "withdraw-publication"])
+    parser.add_argument("decision", choices=["approve", "ready", "withdraw-ready", "complete", "withdraw-completion",
+                                               "publish", "withdraw", "withdraw-publication"])
     parser.add_argument("issue", type=int)
     parser.add_argument("route", choices=["API", "UI"])
     parser.add_argument("--head")

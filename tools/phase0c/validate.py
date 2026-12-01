@@ -22,8 +22,12 @@ RECORD = {"id", "version", "commit", "sha256", "manifest_sha256", "work_id"}
 ROUTE = {"upstream", "fork", "base", "base_sha", "head", "head_sha"}
 SHAPES = {
     "approve": RECORD, "withdraw": RECORD, "ready": RECORD | {"approval_id"},
+    "withdraw-ready": RECORD, "complete": RECORD | {"ready_id"}, "withdraw-completion": RECORD,
     "publish": RECORD | ROUTE | {"ready_id"}, "withdraw-publication": RECORD | ROUTE,
 }
+
+
+VERDICTS = ("readiness", "publication", "pr_metadata", "pr_acceptance")
 
 
 class Blocked(Exception):
@@ -81,7 +85,7 @@ def decision(raw):
         "sha256": r"[0-9a-f]{64}", "manifest_sha256": r"[0-9a-f]{64}",
     }.items():
         schema(data[key], pattern)
-    if kind in {"ready", "publish"}:
+    if kind in {"ready", "publish", "complete"}:
         positive(data["approval_id" if kind == "ready" else "ready_id"])
     if kind in {"publish", "withdraw-publication"}:
         for key, pattern in {"base": r"main", "head": HEAD, "head_sha": SHA, "base_sha": SHA}.items():
@@ -115,7 +119,7 @@ def owner_decisions(comments, record, issue):
             continue
         try:
             data = decision(body[len(PREFIX):])
-        except (KeyError, TypeError, ValueError) as error:
+        except (KeyError, TypeError, ValueError, RecursionError) as error:
             raise Unverified("malformed_owner_comment") from error
         if data["id"] == record["id"] and data["work_id"] == record["work_id"]:
             valid.append((created, positive(comment["id"]), data))
@@ -126,12 +130,12 @@ def owner_decisions(comments, record, issue):
     return sorted(valid, key=lambda row: row[:2]), invalid_actor
 
 
-def latest(rows, kinds, invalid_actor=False):
+def latest(rows, kinds, invalid_actor=False, *, missing="owner_decision_missing"):
     choices = [row for row in rows if row[2]["decision"] in kinds]
     if not choices:
         if invalid_actor:
             raise Blocked("owner_author_required")
-        raise Unverified("owner_decision_missing")
+        raise Unverified(missing)
     if len(choices) > 1 and choices[-2][0] == choices[-1][0]:
         raise Unverified("ambiguous_decision_order")
     return choices[-1]
@@ -149,6 +153,7 @@ class Validator:
         self.snapshots = {}
         self.trees = {}
         self.comment_snapshots = {}
+        self.dependency_completions = {}
         self.sources = {"issue": f"https://github.com/{ROOT}/issues/{issue}"}
         if self.pr:
             self.sources["pr"] = f"https://github.com/{self.upstream}/pull/{self.pr}"
@@ -229,8 +234,12 @@ class Validator:
         if len(chain) >= 4:
             raise Unverified("dependency_depth_limit")
         issue_data = self.read(ROOT, f"/issues/{issue}", snapshot=True)
-        require("pull_request" not in issue_data and issue_data["number"] == issue
-                and issue_data["state"] == "open", "canonical_issue_not_open")
+        state = schema(issue_data["state"], r"open|closed")
+        positive(issue_data["id"])
+        timestamp(issue_data["updated_at"])
+        require("pull_request" not in issue_data and positive(issue_data["number"]) == issue,
+                "canonical_issue_mismatch")
+        require(state == "open" or bool(chain), "canonical_issue_not_open")
         count = issue_data["comments"]
         if type(count) is not int or not 0 <= count <= 500:
             raise Unverified("invalid_comment_count")
@@ -266,9 +275,19 @@ class Validator:
             if number in seen:
                 raise Unverified("duplicate_dependency_entry")
             seen.add(number)
-            child, _, _, _, _ = self.requirement(number, main, (*chain, issue))
+            child, _, rows, invalid, (_, ready) = self.requirement(number, main, (*chain, issue))
             require(all(child[key] == dep[key] for key in ("version", "commit", "sha256")),
                     "dependency_revision_mismatch")
+            completed = latest(rows, {"complete", "withdraw-completion"}, invalid,
+                               missing="dependency_completion_missing")
+            require(completed[2]["decision"] == "complete", "dependency_completion_withdrawn")
+            require(completed[0] > ready[0] and completed[2]["ready_id"] == ready[1]
+                    and all(completed[2][key] == value for key, value in child.items()),
+                    "dependency_completion_does_not_match_ready")
+            self.dependency_completions[number] = {
+                "issue": f"https://github.com/{ROOT}/issues/{number}",
+                "commit": child["commit"], "ready_id": ready[1], "completion_id": completed[1],
+            }
         if draft:
             return record, scope
         comments = self.reader.comments(ROOT, issue, count)
@@ -278,7 +297,8 @@ class Validator:
         approve = latest(rows, {"approve", "withdraw"}, invalid)
         require(approve[2]["decision"] == "approve", "approval_withdrawn")
         require(all(approve[2][key] == value for key, value in record.items()), "approval_version_or_hash_mismatch")
-        ready = latest(rows, {"ready"}, invalid)
+        ready = latest(rows, {"ready", "withdraw-ready"}, invalid, missing="ready_decision_missing")
+        require(ready[2]["decision"] == "ready", "ready_withdrawn")
         require(ready[0] > approve[0] and ready[2]["approval_id"] == approve[1]
                 and all(ready[2][key] == value for key, value in record.items()), "ready_does_not_match_approval")
         return record, scope, rows, invalid, (approve, ready)
@@ -312,12 +332,18 @@ class Validator:
 
     def candidate(self):
         if self.pr:
-            self.pr_data = self.read(self.upstream, f"/pulls/{self.pr}", snapshot=True)
-            require(self.pr_data["number"] == self.pr, "pr_number_mismatch")
+            suffix = f"/pulls/{self.pr}"
+            self.pr_data = self.read(self.upstream, suffix)
+            positive(self.pr_data["id"])
+            timestamp(self.pr_data["created_at"])
+            require(positive(self.pr_data["number"]) == self.pr, "pr_number_mismatch")
             require("pull_request" not in self.pr_data, "unexpected_pr_payload")
             require(self.pr_data["state"] == "open" and self.pr_data["draft"] is False
                     and self.pr_data["merged"] is False, "pr_not_open_for_review")
             actual = schema(self.pr_data["head"]["ref"], HEAD)
+            source = f"/repos/{self.upstream}{suffix}"
+            self.stable(source, self.pr_data)
+            self.snapshots[source] = self.pr_data
             require(self.head is None or self.head == actual, "pr_head_ref_mismatch")
             self.head = actual
         if self.head is None:
@@ -344,6 +370,7 @@ class Validator:
 
     def run(self):
         self.comment_snapshots = {}
+        self.dependency_completions = {}
         output = {}
 
         def setup():
@@ -352,14 +379,15 @@ class Validator:
 
         inventory = as_result(setup, self.sources)
         if inventory["result"] != ALLOW:
-            return dict.fromkeys(("readiness", "publication", "pr_validation"), inventory)
+            return dict.fromkeys(VERDICTS, inventory)
 
         def ready():
             self.record, self.scope, self.rows, self.invalid, self.decisions = self.requirement(
                 self.issue, inventory["evidence"]["canonical_main"])
             require(self.upstream in self.scope, "repository_outside_approved_scope")
             return {**self.sources, **self.record, "approval_id": self.decisions[0][1],
-                    "ready_id": self.decisions[1][1], "canonical_main": inventory["evidence"]["canonical_main"]}
+                    "ready_id": self.decisions[1][1], "canonical_main": inventory["evidence"]["canonical_main"],
+                    "dependency_completions": list(self.dependency_completions.values())}
 
         output["readiness"] = as_result(ready, self.sources)
         candidate = as_result(self.candidate, self.sources)
@@ -406,7 +434,7 @@ class Validator:
                         and pointer["ref"] == ref and pointer["sha"] == sha, "pr_route_or_revision_mismatch")
             return {**self.sources, **route, "author_id": pr["user"]["id"]}
 
-        output["pr_validation"] = as_result(existing_pr, self.sources)
+        output["pr_metadata"] = as_result(existing_pr, self.sources)
 
         def consistent():
             self.unchanged()
@@ -417,15 +445,38 @@ class Validator:
 
         stability = as_result(consistent, self.sources)
         if stability["result"] != ALLOW:
-            return {key: stability if result["result"] == ALLOW else result for key, result in output.items()}
+            output = {key: stability if result["result"] == ALLOW else result for key, result in output.items()}
+        output["pr_acceptance"] = acceptance(output, self.sources)
         return output
 
 
-def run(issue, route, head, pr, directory):
+def acceptance(results, sources):
+    prerequisites = {key: results[key]["result"] for key in ("readiness", "publication", "pr_metadata")}
+    if BLOCK in prerequisites.values():
+        result, reason = BLOCK, "pr_acceptance_check_blocked"
+    elif all(value == ALLOW for value in prerequisites.values()):
+        result, reason = ALLOW, "pr_acceptance_checks_matched"
+    else:
+        result, reason = UNVERIFIED, "pr_acceptance_evidence_incomplete"
+    return {"result": result, "reason": reason, "evidence": {**sources, "prerequisites": prerequisites}}
+
+
+def live_decisions(issue, route, head, pr):
     sources = {"issue_number": issue}
-    validator = as_result(lambda: Validator(GitHub(), issue, route, head, pr), sources)
-    decisions = validator["evidence"].run() if validator["result"] == ALLOW else dict.fromkeys(
-        ("readiness", "publication", "pr_validation"), validator)
+    try:
+        return Validator(GitHub(), issue, route, head, pr).run()
+    except (Blocked, Unverified) as error:
+        result = {"result": BLOCK if isinstance(error, Blocked) else UNVERIFIED,
+                  "reason": str(error), "evidence": sources}
+        return dict.fromkeys(VERDICTS, result)
+    except Exception:
+        # Last-resort boundary. Do not emit raw response bodies, URLs, or tracebacks.
+        result = {"result": UNVERIFIED, "reason": "unexpected_validation_failure", "evidence": sources}
+        return dict.fromkeys(VERDICTS, result)
+
+
+def run(issue, route, head, pr, directory):
+    decisions = live_decisions(issue, route, head, pr)
     report = {
         "mode": "report-only", "evidence": "public-github", "observed_at": datetime.now(timezone.utc).isoformat(),
         "decisions": decisions, "cross_run_duplicates": "unsupported", "automatic_recovery": "unsupported",

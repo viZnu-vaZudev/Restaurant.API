@@ -21,4 +21,4 @@ For specialist assignments, use the [Orchestrator routing procedure](../../.agen
 
 ## Phase 0C Stage 2 report-only review
 
-The BA follows the [requirement lifecycle](../../tools/phase0c/README.md#requirement-lifecycle) to prepare the canonical document and copy-ready owner comments. The owner posts approval, Ready, and separate publication decisions and dispatches the report-only workflow from upstream API `main`. The Orchestrator reads the three verdicts independently and records the evidence against the exact requirement and candidate revisions. Upstream merges remain human-only.
+The BA follows the [requirement lifecycle](../../tools/phase0c/README.md#requirement-lifecycle) to prepare the canonical document and copy-ready owner comments. The owner posts approval, Ready, and separate publication decisions and dispatches the report-only workflow from upstream API `main`. The Orchestrator reads readiness, publication authorization, and PR metadata independently. Overall PR acceptance requires all three to pass. The owner can withdraw Ready and attest or withdraw dependency completion in fresh comments. Upstream merges remain human-only.
