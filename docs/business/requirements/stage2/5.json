@@ -1,0 +1,12 @@
+{
+  "id": "phase-0d-mvp",
+  "version": "v01",
+  "work_id": "phase-0d-mvp-api",
+  "commit": "4c3d59d12b58e67bf9e133efb765a950174ea337",
+  "dependencies": [],
+  "scope": {
+    "viZnu-vaZudev/Restaurant.API": [
+      "docs/phase-0d-mvp-result.md"
+    ]
+  }
+}
