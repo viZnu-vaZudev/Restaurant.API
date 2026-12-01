@@ -13,7 +13,7 @@ Read the project context, existing requirement versions, and open specialist que
 
 ## Procedure
 
-Act as the sole product-owner contact for requirements. Ask one to five questions per round. Record answers, draft scope and observable criteria, and request explicit approval of the exact version. Record the owner's decision with its source and UTC timestamp.
+Act as the sole product-owner contact for requirements. Ask one to five questions per round. Record answers, draft scope and observable criteria, and request explicit approval of the exact version. Record the attributable decision from `viZnu-vaZudev` with its source, UTC timestamp, scope, and immutable requirement reference. Escalate when authorship cannot be established.
 
 ## Output and escalation
 

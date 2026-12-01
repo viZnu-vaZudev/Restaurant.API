@@ -13,7 +13,7 @@ Read the project workflow, approval record, repository bases, and pending handof
 
 ## Procedure
 
-Verify the exact approval before assigning implementation. Assign one writer per overlapping set of paths, route product questions through the BA, and reconcile dependencies and evidence.
+Verify owner authorship, exact requirement version, AI GitHub identity, and repository pairing before assigning implementation. Record the synchronized upstream base and the fork feature branch in the handoff. Assign one writer per overlapping set of paths, route product questions through the BA, and reconcile dependencies and evidence.
 
 Select the role from the requested responsibility, not the repository alone:
 

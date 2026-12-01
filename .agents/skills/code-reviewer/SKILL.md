@@ -17,4 +17,4 @@ Review correctness, security, compatibility, and test coverage. Report actionabl
 
 ## Output and escalation
 
-Return inspected SHAs and findings to the Orchestrator. Report missing evidence and avoid posting an approval as the human owner.
+Return inspected SHAs and findings to the Orchestrator. Report missing evidence and submit findings tied to the inspected SHA. Reserve upstream PR approval for the human owner.
