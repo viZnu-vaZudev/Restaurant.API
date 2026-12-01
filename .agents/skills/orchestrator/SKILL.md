@@ -34,4 +34,4 @@ Record the selected role and rationale, delegation mode, role sources, task iden
 
 ## Output and escalation
 
-Return the work status, exact tested commits, blockers, and proposed PR summary. Stop on a governance violation and wait for explicit PR publication authorization.
+Return the work status, exact tested commits, blockers, and proposed PR summary. Stop on a governance violation. Use any verified, explicit in-scope publication grant recorded with the owner’s approval. Recheck the current version, scope, target, and reviewed head before opening the PR. Ask for publication authorization only when the grant is absent, withdrawn, or no longer covers the work. Upstream merging is human-only.
