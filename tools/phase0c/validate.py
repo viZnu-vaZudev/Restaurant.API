@@ -266,6 +266,7 @@ class Validator:
         if not isinstance(dependencies, list) or len(dependencies) > 8:
             raise Unverified("invalid_dependency_manifest")
         seen = set()
+        completion_times = []
         for dep in dependencies:
             exact(dep, {"issue", "version", "commit", "sha256"})
             number = positive(dep["issue"])
@@ -284,6 +285,7 @@ class Validator:
             require(completed[0] > ready[0] and completed[2]["ready_id"] == ready[1]
                     and all(completed[2][key] == value for key, value in child.items()),
                     "dependency_completion_does_not_match_ready")
+            completion_times.append(completed[0])
             self.dependency_completions[number] = {
                 "issue": f"https://github.com/{ROOT}/issues/{number}",
                 "commit": child["commit"], "ready_id": ready[1], "completion_id": completed[1],
@@ -301,6 +303,8 @@ class Validator:
         require(ready[2]["decision"] == "ready", "ready_withdrawn")
         require(ready[0] > approve[0] and ready[2]["approval_id"] == approve[1]
                 and all(ready[2][key] == value for key, value in record.items()), "ready_does_not_match_approval")
+        require(all(ready[0] > completed_at for completed_at in completion_times),
+                "ready_predates_dependency_completion")
         return record, scope, rows, invalid, (approve, ready)
 
     def tree(self, repo, commit):

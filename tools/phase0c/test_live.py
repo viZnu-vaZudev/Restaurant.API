@@ -254,9 +254,17 @@ class LiveTests(unittest.TestCase):
     def test_dependency_completed_and_later_withdrawn(self):
         number = self.api.add_dependency()
         self.api.dependency_decision(number, "complete")
+        self.api.comment("ready", 5, approval_id=1)
+        self.api.comment("publish", 6, ready_id=5, **self.api.route)
         self.assertEqual(self.check()["readiness"]["evidence"]["dependency_completions"][0]["completion_id"], 3)
         self.api.dependency_decision(number, "withdraw-completion")
         self.assertEqual(self.check("BLOCK", "BLOCK")["readiness"]["reason"], "dependency_completion_withdrawn")
+
+    def test_late_dependency_completion_does_not_reactivate_old_ready(self):
+        number = self.api.add_dependency()
+        self.api.dependency_decision(number, "complete")
+        self.assertEqual(self.check("BLOCK", "BLOCK")["readiness"]["reason"],
+                         "ready_predates_dependency_completion")
 
     def test_dependency_completion_must_reference_current_ready(self):
         number = self.api.add_dependency()
