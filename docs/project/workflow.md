@@ -18,3 +18,7 @@
 Verify `vvvazudev-dev` on the GitHub authentication path used for work and before remote mutations. Repeat the check after authentication changes. Stop dependent work if the identity or destination cannot be verified, the owner connection is callable, or the repository or PR direction differs from the approved mapping. If an owner browser session is discovered, stop GitHub mutations and report it. See [Decision 0003](../decisions/0003-phase-0a-1-identity-isolation.md) for verification scope.
 
 For specialist assignments, use the [Orchestrator routing procedure](../../.agents/skills/orchestrator/SKILL.md). Native delegation delivers messages. Record durable decisions and handoff outcomes in the relevant project record, issue, or PR when authorized. These gates are procedural in Phase 0B. Phase 0C adds deterministic guards at project-controlled entry points.
+
+## Phase 0C Stage 2 report-only review
+
+The BA follows the [requirement lifecycle](../../tools/phase0c/README.md#requirement-lifecycle) to prepare the canonical document and copy-ready owner comments. The owner posts approval, Ready, and separate publication decisions and dispatches the report-only workflow from upstream API `main`. The Orchestrator reads the three verdicts independently and records the evidence against the exact requirement and candidate revisions. Upstream merges remain human-only.

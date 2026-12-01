@@ -1,5 +1,26 @@
 name: Phase 0C report-only rehearsal
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Evidence mode
+        type: choice
+        options: [synthetic, live]
+        default: synthetic
+      issue:
+        description: Canonical API issue number for live mode
+        type: string
+      route:
+        description: Candidate upstream
+        type: choice
+        options: [API, UI]
+        default: API
+      head:
+        description: AI fork branch for pre-publication review
+        type: string
+      pr:
+        description: Optional upstream pull request number
+        type: string
 
 permissions:
   contents: read
@@ -40,6 +61,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Run report-only checks
+        if: inputs.mode == 'synthetic'
         shell: bash
         env:
           PYTHONDONTWRITEBYTECODE: '1'
@@ -47,6 +69,18 @@ jobs:
           set -eu
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           python3 tools/phase0c/rehearse.py "$RUNNER_TEMP/phase-0c"
+      - name: Validate live GitHub evidence
+        if: inputs.mode == 'live'
+        shell: bash
+        env:
+          PHASE_ISSUE: ${{ inputs.issue }}
+          PHASE_ROUTE: ${{ inputs.route }}
+          PHASE_HEAD: ${{ inputs.head }}
+          PHASE_PR: ${{ inputs.pr }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          timeout --kill-after=2s 105s python3 -B tools/phase0c/validate.py "$RUNNER_TEMP/phase-0c"
       - name: Retain redacted evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
