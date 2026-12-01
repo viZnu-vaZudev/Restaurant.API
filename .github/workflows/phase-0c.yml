@@ -1,0 +1,57 @@
+name: Phase 0C report-only rehearsal
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phase-0c-report-only
+  cancel-in-progress: false
+
+jobs:
+  rehearse:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository_id == '1478152359' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor_id == '111299166' &&
+      github.triggering_actor == 'viZnu-vaZudev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Verify exact dispatch context before checkout
+        shell: bash
+        env:
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+        run: |
+          set -eu
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY_ID" = 1478152359
+          test "$GITHUB_REPOSITORY" = viZnu-vaZudev/Restaurant.API
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_ACTOR_ID" = 111299166
+          test "$TRIGGERING_ACTOR" = viZnu-vaZudev
+          test "$GITHUB_WORKFLOW_REF" = 'viZnu-vaZudev/Restaurant.API/.github/workflows/phase-0c.yml@refs/heads/main'
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+      - name: Check out the trusted dispatch revision
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: viZnu-vaZudev/Restaurant.API
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Run report-only checks
+        shell: bash
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 tools/phase0c/rehearse.py "$RUNNER_TEMP/phase-0c"
+      - name: Retain redacted evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase-0c-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/phase-0c/
+          if-no-files-found: ignore
+          retention-days: 14

@@ -1,0 +1,12 @@
+{
+  "owner_id": 111299166,
+  "developer_id": 264750342,
+  "upstream_repository": "viZnu-vaZudev/Restaurant.API",
+  "upstream_repository_id": 1478152359,
+  "repositories": {
+    "viZnu-vaZudev/Restaurant.API": "vvvazudev-dev/Restaurant.API",
+    "viZnu-vaZudev/Restaurant.UI": "vvvazudev-dev/Restaurant.UI"
+  },
+  "base_ref": "main",
+  "feature_prefix": "phase-0c/test/"
+}
