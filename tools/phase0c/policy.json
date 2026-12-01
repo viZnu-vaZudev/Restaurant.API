@@ -8,5 +8,11 @@
     "viZnu-vaZudev/Restaurant.UI": "vvvazudev-dev/Restaurant.UI"
   },
   "base_ref": "main",
-  "feature_prefix": "phase-0c/test/"
+  "feature_prefix": "phase-0c/test/",
+  "repository_ids": {
+    "viZnu-vaZudev/Restaurant.API": 1478152359,
+    "viZnu-vaZudev/Restaurant.UI": 1478151237,
+    "vvvazudev-dev/Restaurant.API": 1478924987,
+    "vvvazudev-dev/Restaurant.UI": 1478925767
+  }
 }
