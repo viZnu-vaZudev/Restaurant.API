@@ -7,6 +7,9 @@ Use the same field names in native messages and durable records. The sender supp
 | Format version | 1 |
 | Work ID and issue | |
 | Sender and recipient roles | |
+| Selected specialist and routing rationale | |
+| Delegation mode and native task identifier | |
+| Role profile and skill source paths | |
 | Timestamp (UTC ISO 8601) | |
 | State | assigned, acknowledged, blocked, or delivered |
 | Requirement ID and version | |
