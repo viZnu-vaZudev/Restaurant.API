@@ -4,5 +4,6 @@ The Business Analyst maintains one row per version. Use `<id>/vNN.md` for requir
 
 | ID | Version and link | Status | Approval link | Updated (UTC) |
 | --- | --- | --- | --- | --- |
+| module-02 | [v01](module-02/v01.md) | approved | [Owner decision](../approvals/module-02/v01.md) | 2026-12-03 |
 
-Statuses are draft, awaiting approval, approved, rejected, or superseded. Only the exact approved version authorizes implementation. This index starts empty while product requirements are pending.
+Statuses are draft, awaiting approval, approved, rejected, or superseded. Only the exact approved version authorizes implementation.
