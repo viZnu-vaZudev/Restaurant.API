@@ -106,7 +106,7 @@ jobs:
       - name: Build and test the .NET API
         run: |
           dotnet build src/Restaurant.Api/Restaurant.Api.csproj --configuration Release
-          dotnet test tests/Restaurant.Api.Tests/Restaurant.Api.Tests.csproj --configuration Release
+          dotnet test Restaurant.slnx --configuration Release
       - name: Migrate PostgreSQL and verify the HTTPS contract
         env:
           PGPASSWORD: foundation-ephemeral-ci
@@ -152,6 +152,18 @@ jobs:
               Foundation__Provision__AuthenticatorKey="$FOUNDATION_BROWSER_TOTP" \
               dotnet run --project src/Restaurant.Api --configuration Release --no-build -- --provision-user
             unset Foundation__Provision__Password
+            if [[ -f contracts/saas-v1.openapi.json ]]; then
+              export FOUNDATION_SAAS_BROWSER_MAIL="$RUNNER_TEMP/saas-verification"
+              install -d -m 700 "$FOUNDATION_SAAS_BROWSER_MAIL"
+              export Foundation__SaasVerificationDirectory="$FOUNDATION_SAAS_BROWSER_MAIL"
+              PGPASSWORD=foundation-ephemeral-ci psql -X -h localhost -U postgres -d restaurant_ci -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO saas.admin_permissions (user_id, permission)
+          SELECT identity_user.id, grant_name.permission
+          FROM identity.users AS identity_user
+          CROSS JOIN (VALUES ('saas.plans.read'), ('saas.plans.write')) AS grant_name(permission)
+          WHERE identity_user.email = 'admin@foundation.example.test';
+          SQL
+            fi
             PGPASSWORD=foundation-ephemeral-ci psql -X -h localhost -U postgres -d restaurant_ci -v ON_ERROR_STOP=1 <<'SQL'
           INSERT INTO tenant.tenants (id, name) VALUES ('00000000-0000-4000-8000-000000000001', 'Foundation fixture');
           INSERT INTO tenant.branches (tenant_id, id, name)
@@ -164,6 +176,10 @@ jobs:
           unset ConnectionStrings__FoundationMigration
           PGHOST=127.0.0.1 PGUSER=postgres PGDATABASE=restaurant_ci \
             PGPASSWORD=foundation-ephemeral-ci database/tests/run-rls.sh
+          if [[ -f database/tests/verify-saas.sql ]]; then
+            PGPASSWORD=foundation-ephemeral-ci psql -X -h localhost -U postgres -d restaurant_ci \
+              -v ON_ERROR_STOP=1 -f database/tests/verify-saas.sql
+          fi
           FOUNDATION_TEST_RUNTIME_CONNECTION="$ConnectionStrings__Foundation" \
             dotnet run --project tests/Restaurant.Foundation.Database.Tests --configuration Release
 
@@ -220,6 +236,11 @@ jobs:
           curl --fail --silent --show-error --cacert "$RUNNER_TEMP/foundation-ca.crt" \
             https://localhost:7044/openapi/v1.json --output "$RUNNER_TEMP/runtime-contract.json"
           cmp contracts/foundation-v1.openapi.json "$RUNNER_TEMP/runtime-contract.json"
+          if [[ -f contracts/saas-v1.openapi.json ]]; then
+            curl --fail --silent --show-error --cacert "$RUNNER_TEMP/foundation-ca.crt" \
+              https://localhost:7044/openapi/saas-v1.json --output "$RUNNER_TEMP/runtime-saas-contract.json"
+            cmp contracts/saas-v1.openapi.json "$RUNNER_TEMP/runtime-saas-contract.json"
+          fi
           if [[ -n "${Foundation__UiRoot:-}" ]]; then
             nss_path="$HOME/.pki/nssdb"
             mkdir -p "$nss_path"
