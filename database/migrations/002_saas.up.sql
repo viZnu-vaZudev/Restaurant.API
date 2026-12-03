@@ -2,6 +2,8 @@
 CREATE SCHEMA saas;
 REVOKE ALL ON SCHEMA saas FROM PUBLIC;
 GRANT USAGE ON SCHEMA saas TO restaurant_runtime;
+-- ASP.NET Identity creates verified accounts inside the owner-provisioning transaction.
+GRANT INSERT ON identity.users TO restaurant_runtime;
 
 CREATE TABLE saas.admin_permissions (
     user_id uuid NOT NULL REFERENCES identity.users (id) ON DELETE CASCADE,
@@ -29,6 +31,17 @@ CREATE TABLE saas.tenant_creations (
     tenant_name text NOT NULL,
     PRIMARY KEY (actor_id, request_id)
 );
+
+CREATE TABLE saas.owner_verifications (
+    token_hash text PRIMARY KEY CHECK (token_hash ~ '^[a-f0-9]{64}$'),
+    email text NOT NULL CHECK (length(email) BETWEEN 1 AND 256),
+    tenant_name text NOT NULL CHECK (length(btrim(tenant_name)) BETWEEN 1 AND 128),
+    request_id uuid NOT NULL,
+    invited_by uuid REFERENCES identity.users (id),
+    expires_at timestamptz NOT NULL,
+    consumed_at timestamptz
+);
+CREATE INDEX owner_verifications_expiry_idx ON saas.owner_verifications (expires_at);
 
 CREATE TABLE saas.onboarding_steps (
     tenant_id uuid NOT NULL REFERENCES tenant.tenants (id),
@@ -178,7 +191,7 @@ DECLARE
     relation text;
 BEGIN
     FOREACH relation IN ARRAY ARRAY[
-        'admin_permissions', 'tenant_owners', 'tenant_creations', 'onboarding_steps',
+        'admin_permissions', 'tenant_owners', 'tenant_creations', 'owner_verifications', 'onboarding_steps',
         'plans', 'subscriptions', 'payments', 'renewal_reminders', 'platform_settings',
         'support_tickets', 'announcements', 'support_grants', 'audit_events'
     ]
@@ -194,6 +207,7 @@ CREATE POLICY provisioning_owners ON saas.tenant_owners FOR ALL TO CURRENT_USER 
 CREATE POLICY provisioning_creations ON saas.tenant_creations FOR ALL TO CURRENT_USER USING (true) WITH CHECK (true);
 CREATE POLICY provisioning_audit ON saas.audit_events FOR INSERT TO CURRENT_USER WITH CHECK (true);
 CREATE POLICY reminder_scheduler_read ON saas.subscriptions FOR SELECT TO CURRENT_USER USING (true);
+CREATE POLICY reminder_scheduler_conflicts ON saas.renewal_reminders FOR SELECT TO CURRENT_USER USING (true);
 CREATE POLICY reminder_scheduler_insert ON saas.renewal_reminders FOR INSERT TO CURRENT_USER WITH CHECK (true);
 CREATE POLICY saas_provision_tenants ON tenant.tenants FOR ALL TO CURRENT_USER USING (true) WITH CHECK (true);
 CREATE POLICY saas_provision_branches ON tenant.branches FOR ALL TO CURRENT_USER USING (true) WITH CHECK (true);
@@ -234,6 +248,21 @@ AS $owner$
           AND (actor.lockout_end IS NULL OR actor.lockout_end <= statement_timestamp())
     )
 $owner$;
+
+CREATE POLICY owner_verification_read ON saas.owner_verifications FOR SELECT TO restaurant_runtime
+    USING (token_hash = current_setting('restaurant.verification_hash', true));
+CREATE POLICY owner_verification_add ON saas.owner_verifications FOR INSERT TO restaurant_runtime
+    WITH CHECK (token_hash = current_setting('restaurant.verification_hash', true)
+        AND consumed_at IS NULL AND expires_at <= statement_timestamp() + INTERVAL '1 hour'
+        AND (invited_by IS NULL OR (invited_by = tenant.scope_uuid('restaurant.user_id')
+            AND saas.has_permission('saas.tenants.write'))));
+CREATE POLICY owner_verification_consume ON saas.owner_verifications FOR UPDATE TO restaurant_runtime
+    USING (token_hash = current_setting('restaurant.verification_hash', true)
+        AND consumed_at IS NULL AND expires_at > statement_timestamp())
+    WITH CHECK (token_hash = current_setting('restaurant.verification_hash', true)
+        AND consumed_at IS NOT NULL);
+GRANT SELECT, INSERT ON saas.owner_verifications TO restaurant_runtime;
+GRANT UPDATE (consumed_at) ON saas.owner_verifications TO restaurant_runtime;
 
 CREATE POLICY permissions_select ON saas.admin_permissions
     FOR SELECT TO restaurant_runtime USING (
@@ -406,8 +435,6 @@ CREATE TRIGGER keep_payment_evidence BEFORE UPDATE ON saas.payments
 CREATE POLICY reminders_read ON saas.renewal_reminders FOR SELECT TO restaurant_runtime
     USING (saas.can_read_tenant(tenant_id, 'saas.subscriptions.read', NULL)
         OR (SELECT saas.has_permission('saas.subscriptions.write')));
-CREATE POLICY reminders_add ON saas.renewal_reminders FOR INSERT TO restaurant_runtime
-    WITH CHECK ((SELECT saas.has_permission('saas.subscriptions.write')));
 
 CREATE POLICY platform_settings_read ON saas.platform_settings FOR SELECT TO restaurant_runtime
     USING ((SELECT saas.has_permission('saas.settings.read')) OR (SELECT saas.has_permission('saas.settings.write')));
@@ -447,7 +474,7 @@ GRANT SELECT ON saas.admin_permissions, saas.tenant_owners, saas.plans,
 GRANT INSERT, DELETE ON saas.admin_permissions TO restaurant_runtime;
 GRANT INSERT, UPDATE ON saas.plans, saas.onboarding_steps, saas.subscriptions,
     saas.platform_settings, saas.support_tickets, saas.announcements TO restaurant_runtime;
-GRANT INSERT ON saas.payments, saas.renewal_reminders, saas.support_grants, saas.audit_events TO restaurant_runtime;
+GRANT INSERT ON saas.payments, saas.support_grants, saas.audit_events TO restaurant_runtime;
 GRANT UPDATE (status, verified_at, verified_by, applied_at) ON saas.payments TO restaurant_runtime;
 GRANT UPDATE (revoked_at) ON saas.support_grants TO restaurant_runtime;
 
@@ -495,6 +522,32 @@ BEGIN
     RETURN p_tenant_id;
 END
 $create$;
+
+CREATE FUNCTION saas.subscription_branch_count(p_tenant_id uuid)
+RETURNS integer
+LANGUAGE plpgsql STABLE SECURITY DEFINER
+SET search_path = pg_catalog
+AS $branch_count$
+BEGIN
+    IF p_tenant_id IS DISTINCT FROM tenant.scope_uuid('restaurant.tenant_id')
+        OR NOT (saas.is_owner(p_tenant_id) OR saas.has_permission('saas.subscriptions.write')) THEN
+        RAISE EXCEPTION 'Subscription branch count is outside the authorized scope' USING ERRCODE = '42501';
+    END IF;
+    RETURN (SELECT count(*)::integer FROM tenant.branches WHERE tenant_id = p_tenant_id);
+END
+$branch_count$;
+
+CREATE FUNCTION saas.was_tenant_created(p_request_id uuid, p_name text, p_owner_id uuid)
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = pg_catalog
+AS $created$
+    SELECT EXISTS (
+        SELECT 1 FROM saas.tenant_creations
+        WHERE actor_id = tenant.scope_uuid('restaurant.user_id')
+          AND request_id = p_request_id AND tenant_name = p_name AND owner_id = p_owner_id
+    )
+$created$;
 
 CREATE FUNCTION saas.rename_tenant(p_tenant_id uuid, p_name text)
 RETURNS void
@@ -544,6 +597,18 @@ BEGIN
     END IF;
 
     PERFORM pg_advisory_xact_lock(hashtextextended(p_tenant_id::text, 72002));
+    IF NOT EXISTS (SELECT 1 FROM tenant.branches WHERE tenant_id = p_tenant_id AND id = p_branch_id)
+        AND EXISTS (
+            SELECT 1 FROM saas.subscriptions AS subscription
+            WHERE subscription.tenant_id = p_tenant_id
+              AND (subscription.status = 'pending' OR (
+                  subscription.status IN ('active', 'trialing', 'suspended')
+                  AND subscription.ends_at > statement_timestamp()))
+              AND subscription.branch_count <= (
+                  SELECT count(*) FROM tenant.branches WHERE tenant_id = p_tenant_id)
+        ) THEN
+        RAISE EXCEPTION 'Adding a branch would exceed the current subscription quote' USING ERRCODE = '23514';
+    END IF;
     INSERT INTO tenant.branches (tenant_id, id, name)
     VALUES (p_tenant_id, p_branch_id, branch_name)
     ON CONFLICT (tenant_id, id) DO UPDATE SET name = EXCLUDED.name;
@@ -613,14 +678,14 @@ AS $guard$
             JOIN pg_namespace AS namespace ON namespace.oid = relation.relnamespace
             WHERE namespace.nspname = 'saas'
               AND relation.relname IN (
-                  'admin_permissions', 'tenant_owners', 'tenant_creations', 'onboarding_steps',
+                  'admin_permissions', 'tenant_owners', 'tenant_creations', 'owner_verifications', 'onboarding_steps',
                   'plans', 'subscriptions', 'payments', 'renewal_reminders', 'platform_settings',
                   'support_tickets', 'announcements', 'support_grants', 'audit_events'
               )
               AND relation.relrowsecurity AND relation.relforcerowsecurity
               AND NOT pg_has_role(current_user, relation.relowner, 'MEMBER')
               AND NOT has_table_privilege(relation.oid, 'TRUNCATE, TRIGGER, MAINTAIN')
-        ) = 13
+        ) = 14
         AND NOT has_table_privilege('saas.tenant_creations', 'SELECT, INSERT, UPDATE, DELETE')
         AND NOT has_table_privilege('saas.audit_events', 'UPDATE, DELETE')
         AND NOT has_table_privilege('saas.payments', 'DELETE')
@@ -629,6 +694,7 @@ $guard$;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA saas FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION saas.has_permission(text), saas.is_owner(uuid),
     saas.has_support_access(uuid, text), saas.can_read_tenant(uuid, text, text),
-    saas.create_tenant(uuid, text, uuid, uuid), saas.rename_tenant(uuid, text),
+    saas.create_tenant(uuid, text, uuid, uuid), saas.was_tenant_created(uuid, text, uuid),
+    saas.rename_tenant(uuid, text), saas.subscription_branch_count(uuid),
     saas.upsert_branch(uuid, uuid, text), saas.generate_reminders(timestamptz),
     saas.runtime_is_isolated() TO restaurant_runtime;

@@ -4,6 +4,7 @@ using OpenIddict.Abstractions;
 using Restaurant.Modules.Foundation.Domain;
 using Restaurant.Modules.Foundation.Identity;
 using Restaurant.Modules.Foundation.Infrastructure;
+using Restaurant.Modules.Saas.Infrastructure;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace Restaurant.Api.Identity;
@@ -17,6 +18,8 @@ public static class FoundationSetup
         {
             var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
             await db.Database.MigrateAsync(cancellationToken);
+            var saas = scope.ServiceProvider.GetRequiredService<SaasDbContext>();
+            await saas.Database.MigrateAsync(cancellationToken);
             await RegisterBffClientAsync(scope.ServiceProvider, cancellationToken);
             return;
         }

@@ -10,6 +10,10 @@ public sealed class SaasCommercialService(SaasTenantService tenants, TimeProvide
         SELECT id, tenant_id AS TenantId, plan_id AS PlanId, status, branch_count AS BranchCount,
                price_minor AS PriceMinor, starts_at AS StartsAt, ends_at AS EndsAt, version FROM saas.subscriptions
         """;
+    internal const string SubscriptionOrder = """
+         ORDER BY (status IN ('active', 'trialing', 'suspended') AND ends_at > now()) DESC NULLS LAST,
+                  created_at DESC, id DESC
+        """;
     private const string PaymentSelect = """
         SELECT id, subscription_id AS SubscriptionId, reference, amount_minor AS AmountMinor,
                status, recorded_at AS RecordedAt FROM saas.payments
@@ -61,7 +65,7 @@ public sealed class SaasCommercialService(SaasTenantService tenants, TimeProvide
         tenants.Run(user, admin, tenantId, "saas.subscriptions.read", async data =>
         {
             var rows = await data.Read<Subscription>(
-                SubscriptionSelect + " WHERE tenant_id = @tenantId ORDER BY created_at DESC, id DESC LIMIT 100", new { tenantId });
+                SubscriptionSelect + " WHERE tenant_id = @tenantId" + SubscriptionOrder + " LIMIT 100", new { tenantId });
             return new ItemList<Subscription>(rows.Select(WithCurrentStatus).ToArray());
         }, cancellation);
 
@@ -205,6 +209,12 @@ public sealed class SaasCommercialService(SaasTenantService tenants, TimeProvide
             {
                 case "activate" when status is "pending" or "trialing" or "suspended" or "expired":
                 case "renew" when status is "active" or "trialing" or "expired":
+                    var branchCount = await data.Scalar<int>(
+                        "SELECT saas.subscription_branch_count(@tenantId)", scope);
+                    if (branchCount > subscription.BranchCount)
+                    {
+                        throw new SaasProblem(409, "The subscription quote no longer covers the tenant's branches");
+                    }
                     var paymentId = await data.Scalar<Guid?>("""
                         SELECT id FROM saas.payments
                         WHERE tenant_id=@tenantId AND subscription_id=@subscriptionId AND status='verified' AND applied_at IS NULL

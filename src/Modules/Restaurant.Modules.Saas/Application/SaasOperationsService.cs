@@ -84,12 +84,7 @@ public sealed class SaasOperationsService(SaasStore store, SaasTenantService ten
                 throw new SaasProblem(400, "The reminder horizon must be within the coming 90 days");
             }
 
-            var count = await data.Execute("""
-                INSERT INTO saas.renewal_reminders(id,subscription_id,tenant_id,due_at)
-                SELECT gen_random_uuid(),id,tenant_id,ends_at FROM saas.subscriptions
-                WHERE status IN ('active','trialing') AND ends_at > now() AND ends_at<=@through
-                ON CONFLICT (subscription_id,due_at) DO NOTHING
-                """, new { through });
+            var count = await data.Scalar<int>("SELECT saas.generate_reminders(@through)", new { through });
             await data.Audit(SaasAccess.RequireUser(user), null, "reminder.generate", null, new { through, count });
             return new GeneratedReminders(count);
         }, cancellation);
@@ -182,9 +177,25 @@ public sealed class SaasOperationsService(SaasStore store, SaasTenantService ten
             return await data.Require<Announcement>(AnnouncementSelect + " WHERE id=@id", new { id });
         }, cancellation);
 
-    public Task<ItemList<SupportGrant>> Grants(ClaimsPrincipal user, CancellationToken cancellation) =>
-        Admin(user, "saas.support.read", async data => new ItemList<SupportGrant>(
-            await data.Read<SupportGrant>(GrantSelect + " ORDER BY created_at DESC,id DESC LIMIT 100")), cancellation);
+    public Task<ItemList<SupportGrant>> Grants(ClaimsPrincipal user, CancellationToken cancellation)
+    {
+        var actor = SaasAccess.RequireAdmin(user);
+        return store.Run(actor, null, async data =>
+        {
+            var mayManage = await data.Scalar<bool>("""
+                SELECT saas.has_permission('saas.support.read') OR saas.has_permission('saas.support.write')
+                """);
+            if (!mayManage)
+            {
+                await data.RequirePermission("saas.support.access");
+            }
+
+            var filter = mayManage ? "" : " WHERE actor_id=@actor AND revoked_at IS NULL AND expires_at>now()";
+            return new ItemList<SupportGrant>(
+                await data.Read<SupportGrant>(GrantSelect + filter + " ORDER BY created_at DESC,id DESC LIMIT 100",
+                    new { actor }));
+        }, cancellation);
+    }
 
     public Task<SupportGrant> Grant(ClaimsPrincipal user, SupportGrantInput input, CancellationToken cancellation) =>
         tenants.Run(user, true, SaasAccess.RequiredId(input.TenantId), "saas.support.write", async data =>
@@ -210,6 +221,7 @@ public sealed class SaasOperationsService(SaasStore store, SaasTenantService ten
     public Task<SupportGrant> Revoke(ClaimsPrincipal user, Guid id, ReasonInput input, CancellationToken cancellation) =>
         Admin(user, "saas.support.write", async data =>
         {
+            await LockGrant(data, id);
             var current = await data.Require<SupportGrant>(GrantSelect + " WHERE id=@id FOR UPDATE", new { id });
             if (current.RevokedAt is not null)
             {
@@ -228,6 +240,7 @@ public sealed class SaasOperationsService(SaasStore store, SaasTenantService ten
         var actor = SaasAccess.RequireAdmin(user);
         var result = await Admin(user, "saas.support.access", async data =>
         {
+            await LockGrant(data, id);
             var grant = await data.Find<SupportGrant>(GrantSelect + " WHERE id=@id AND actor_id=@actor", new { id, actor });
             if (grant is null || grant.RevokedAt is not null || grant.ExpiresAt <= clock.GetUtcNow())
             {
@@ -284,6 +297,9 @@ public sealed class SaasOperationsService(SaasStore store, SaasTenantService ten
 
     private Task<T> Admin<T>(ClaimsPrincipal user, string permission, Func<SaasData, Task<T>> operation, CancellationToken cancellation) =>
         tenants.Run(user, true, null, permission, operation, cancellation);
+
+    private static Task LockGrant(SaasData data, Guid id) =>
+        data.Execute("SELECT pg_advisory_xact_lock(hashtextextended(CAST(@id AS text), 72005))", new { id });
 
     private static Task Scope(SaasData data, Guid tenantId) =>
         data.Execute("SELECT set_config('restaurant.tenant_id',@scope,true)", new { scope = tenantId.ToString("D") });

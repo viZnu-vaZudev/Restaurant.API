@@ -1,3 +1,4 @@
+using System.Data;
 using System.Data.Common;
 using System.Text.Json;
 using Dapper;
@@ -5,11 +6,31 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using Restaurant.Modules.Saas.Application;
+using Restaurant.Modules.Foundation.Infrastructure;
 
 namespace Restaurant.Modules.Saas.Infrastructure;
 
-public sealed class SaasStore(SaasDbContext database)
+public sealed class SaasStore(IdentityDbContext database)
 {
+    // Npgsql exposes PostgreSQL timestamptz as UTC DateTime on the untyped reader API.
+    static SaasStore() => SqlMapper.AddTypeHandler(new TimestampHandler());
+
+    private sealed class TimestampHandler : SqlMapper.TypeHandler<DateTimeOffset>
+    {
+        public override DateTimeOffset Parse(object value) => value switch
+        {
+            DateTime utc => new DateTimeOffset(DateTime.SpecifyKind(utc, DateTimeKind.Utc)),
+            DateTimeOffset timestamp => timestamp,
+            _ => throw new DataException("Expected a PostgreSQL timestamp with time zone.")
+        };
+
+        public override void SetValue(IDbDataParameter parameter, DateTimeOffset value)
+        {
+            parameter.DbType = DbType.DateTimeOffset;
+            parameter.Value = value.ToUniversalTime();
+        }
+    }
+
     public async Task<T> Run<T>(Guid? actor, Guid? tenant, Func<SaasData, Task<T>> operation, CancellationToken cancellation)
     {
         await using var transaction = await database.Database.BeginTransactionAsync(cancellation);

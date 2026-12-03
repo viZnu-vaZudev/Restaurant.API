@@ -207,6 +207,14 @@ BEGIN
     END IF;
 
     BEGIN
+        PERFORM saas.upsert_branch('02000000-0000-0000-0000-000000000011',
+            '02000000-0000-0000-0000-000000000019', 'Beyond the quoted branch count');
+        RAISE EXCEPTION 'An active tenant exceeded its quoted branch count';
+    EXCEPTION WHEN check_violation THEN
+        NULL;
+    END;
+
+    BEGIN
         INSERT INTO saas.subscriptions (id, tenant_id, request_id, plan_id, branch_count,
             price_minor, billing_cycle, status, starts_at, ends_at)
         VALUES ('02000000-0000-0000-0000-000000000033', '02000000-0000-0000-0000-000000000011',

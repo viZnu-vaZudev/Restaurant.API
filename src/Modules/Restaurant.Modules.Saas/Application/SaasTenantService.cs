@@ -16,7 +16,9 @@ public sealed class SaasTenantService(SaasStore store, TimeProvider clock)
     public Task<ItemList<Tenant>> List(ClaimsPrincipal user, bool admin, CancellationToken cancellation) =>
         Run(user, admin, null, "saas.tenants.read", async data =>
         {
-            var records = await data.Read<TenantRow>(TenantSelect + " ORDER BY t.name, t.id LIMIT 100");
+            var filter = admin ? "" : " WHERE ownership.user_id = @actor";
+            var records = await data.Read<TenantRow>(TenantSelect + filter + " ORDER BY t.name, t.id LIMIT 100",
+                new { actor = SaasAccess.RequireUser(user) });
             var tenants = new List<Tenant>();
             foreach (var record in records)
             {
@@ -95,7 +97,8 @@ public sealed class SaasTenantService(SaasStore store, TimeProvider clock)
         Run(user, false, tenantId, "", async data =>
         {
             var subscription = await data.Find<Subscription>(
-                SaasCommercialService.SubscriptionSelect + " WHERE tenant_id = @tenantId ORDER BY created_at DESC, id DESC LIMIT 1",
+                SaasCommercialService.SubscriptionSelect + " WHERE tenant_id = @tenantId" +
+                SaasCommercialService.SubscriptionOrder + " LIMIT 1",
                 new { tenantId });
             return new Eligibility(SubscriptionEligibility.MayStartDining(subscription, clock.GetUtcNow()));
         }, cancellation);
@@ -136,7 +139,8 @@ public sealed class SaasTenantService(SaasStore store, TimeProvider clock)
                  SELECT CASE WHEN s.status IN ('active','trialing') AND s.ends_at <= now() THEN 'expired'
                              ELSE s.status END
                  FROM saas.subscriptions s WHERE s.tenant_id = t.id
-                 ORDER BY s.created_at DESC, s.id DESC LIMIT 1
+                 ORDER BY (s.status IN ('active', 'trialing', 'suspended') AND s.ends_at > now()) DESC NULLS LAST,
+                          s.created_at DESC, s.id DESC LIMIT 1
                ), 'draft') AS status
         FROM tenant.tenants t
         JOIN saas.tenant_owners ownership ON ownership.tenant_id = t.id
