@@ -51,8 +51,11 @@ test('Portal protects the session, permits scoped staff, and signs out', async (
   await submitPassword(page, portalFixture);
   await expect(page.getByRole('status')).toHaveText('Signed in as Foundation staff');
 
-  const cookie = (await context.cookies()).find(({ name }) => name === '__Host-restaurant-session');
-  expect(cookie).toMatchObject({ httpOnly: true, secure: true, path: '/' });
+  const cookies = await context.cookies();
+  const browserSession = cookies.find(({ name }) => name === '__Host-restaurant-session');
+  const issuerSession = cookies.find(({ name }) => name === '__Host-restaurant-identity');
+  expect(browserSession).toMatchObject({ httpOnly: true, secure: true, path: '/' });
+  expect(issuerSession).toMatchObject({ httpOnly: true, secure: true, path: '/' });
   expect(await page.evaluate(() => Object.keys(localStorage))).toEqual([]);
   await checkAccessibility(page);
   await page.screenshot({ path: info.outputPath('portal.png') });
@@ -64,6 +67,11 @@ test('Portal protects the session, permits scoped staff, and signs out', async (
 
   const response = await page.request.get('/api/v1/session');
   expect(await response.json()).toEqual({ authenticated: false, displayName: null });
+
+  await context.addCookies([issuerSession]);
+  await page.goto('/portal/');
+  await page.getByRole('link', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
 });
 
 test('Global Admin requires TOTP before granting application access', async ({ page }, info) => {

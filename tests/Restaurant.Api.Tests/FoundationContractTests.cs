@@ -1,7 +1,13 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Restaurant.Api.Identity;
+using Restaurant.Modules.Foundation.Identity;
 
 namespace Restaurant.Api.Tests;
 
@@ -105,6 +111,15 @@ public sealed class FoundationContractTests(WebApplicationFactory<Program> facto
         });
         using var response = await client.PostAsync("/identity/" + form, body);
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public void Issuer_and_bff_cookies_use_revocable_server_side_tickets()
+    {
+        var options = factory.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>();
+        Assert.IsType<DatabaseTicketStore>(options.Get(IdentityConstants.ApplicationScheme).SessionStore);
+        Assert.IsType<DatabaseTicketStore>(options.Get(FoundationIdentitySettings.BrowserScheme).SessionStore);
+        Assert.Null(options.Get(IdentityConstants.TwoFactorUserIdScheme).SessionStore);
     }
 
     private HttpClient CreateClient(string scheme = "https") => factory.CreateClient(

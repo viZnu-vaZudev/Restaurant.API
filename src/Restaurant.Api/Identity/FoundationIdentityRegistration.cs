@@ -138,7 +138,7 @@ public static class FoundationIdentityRegistration
         });
 
         services.AddSingleton<DatabaseTicketStore>();
-        services.AddSingleton<IPostConfigureOptions<CookieAuthenticationOptions>, BrowserCookieOptions>();
+        services.AddSingleton<IPostConfigureOptions<CookieAuthenticationOptions>, FoundationCookieOptions>();
         services.AddAuthentication(options =>
             {
                 options.DefaultAuthenticateScheme = FoundationIdentitySettings.BrowserScheme;
@@ -288,12 +288,12 @@ public static class FoundationIdentityRegistration
         options.SlidingExpiration = false;
     }
 
-    private sealed class BrowserCookieOptions(DatabaseTicketStore tickets)
+    private sealed class FoundationCookieOptions(DatabaseTicketStore tickets)
         : IPostConfigureOptions<CookieAuthenticationOptions>
     {
         public void PostConfigure(string? name, CookieAuthenticationOptions options)
         {
-            if (name == FoundationIdentitySettings.BrowserScheme)
+            if (name == FoundationIdentitySettings.BrowserScheme || name == IdentityConstants.ApplicationScheme)
             {
                 options.SessionStore = tickets;
             }
