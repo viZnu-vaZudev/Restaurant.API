@@ -165,13 +165,35 @@ jobs:
 
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=Foundation test CA' \
             -addext 'basicConstraints=critical,CA:TRUE' \
+            -addext 'keyUsage=critical,keyCertSign,cRLSign' \
             -keyout "$RUNNER_TEMP/foundation-ca.key" -out "$RUNNER_TEMP/foundation-ca.crt"
           openssl req -new -newkey rsa:2048 -nodes -subj /CN=localhost \
             -keyout "$RUNNER_TEMP/foundation.key" -out "$RUNNER_TEMP/foundation.csr"
-          printf 'subjectAltName=DNS:localhost\nextendedKeyUsage=serverAuth\n' > "$RUNNER_TEMP/foundation.ext"
+          printf 'subjectAltName=DNS:localhost\nextendedKeyUsage=serverAuth\ncrlDistributionPoints=URI:http://127.0.0.1:7045/foundation.crl\n' > "$RUNNER_TEMP/foundation.ext"
           openssl x509 -req -in "$RUNNER_TEMP/foundation.csr" -days 1 \
             -CA "$RUNNER_TEMP/foundation-ca.crt" -CAkey "$RUNNER_TEMP/foundation-ca.key" -CAcreateserial \
             -extfile "$RUNNER_TEMP/foundation.ext" -out "$RUNNER_TEMP/foundation.crt"
+          mkdir "$RUNNER_TEMP/foundation-revocation"
+          touch "$RUNNER_TEMP/foundation-issuer-index"
+          cat > "$RUNNER_TEMP/foundation-issuer.cnf" <<CONFIG
+          [ca]
+          default_ca = fixture_ca
+          [fixture_ca]
+          database = $RUNNER_TEMP/foundation-issuer-index
+          private_key = $RUNNER_TEMP/foundation-ca.key
+          certificate = $RUNNER_TEMP/foundation-ca.crt
+          default_md = sha256
+          default_crl_days = 1
+          CONFIG
+          openssl ca -config "$RUNNER_TEMP/foundation-issuer.cnf" -gencrl \
+            -out "$RUNNER_TEMP/foundation-revocation.pem"
+          openssl verify -crl_check -CAfile "$RUNNER_TEMP/foundation-ca.crt" \
+            -CRLfile "$RUNNER_TEMP/foundation-revocation.pem" "$RUNNER_TEMP/foundation.crt"
+          openssl crl -in "$RUNNER_TEMP/foundation-revocation.pem" -outform DER \
+            -out "$RUNNER_TEMP/foundation-revocation/foundation.crl"
+          python3 -m http.server 7045 --bind 127.0.0.1 --directory "$RUNNER_TEMP/foundation-revocation" &
+          crl_pid=$!
+          trap 'kill "$crl_pid" 2>/dev/null || true' EXIT
           openssl pkcs12 -export -inkey "$RUNNER_TEMP/foundation.key" \
             -in "$RUNNER_TEMP/foundation.crt" -out "$RUNNER_TEMP/foundation.pfx" \
             -passout "pass:$certificate_password"
@@ -182,7 +204,7 @@ jobs:
           export SSL_CERT_FILE="$RUNNER_TEMP/foundation-ca.pem"
           dotnet run --project src/Restaurant.Api --configuration Release --no-build --urls https://localhost:7044 > "$RUNNER_TEMP/foundation-api.log" 2>&1 &
           api_pid=$!
-          trap 'kill "$api_pid" 2>/dev/null || true' EXIT
+          trap 'kill "$api_pid" "$crl_pid" 2>/dev/null || true' EXIT
           if ! curl --fail --silent --show-error --retry 20 --retry-all-errors --retry-delay 1 \
             --cacert "$RUNNER_TEMP/foundation-ca.crt" \
             https://localhost:7044/api/v1/foundation/status --output /dev/null; then
@@ -202,7 +224,7 @@ jobs:
             fi
             certutil -A -d "sql:$nss_path" -n restaurant-foundation-test -t 'C,,' \
               -i "$RUNNER_TEMP/foundation-ca.crt"
-            trap 'kill "$api_pid" 2>/dev/null || true; certutil -D -d "sql:$nss_path" -n restaurant-foundation-test' EXIT
+            trap 'kill "$api_pid" "$crl_pid" 2>/dev/null || true; certutil -D -d "sql:$nss_path" -n restaurant-foundation-test' EXIT
             NODE_EXTRA_CA_CERTS="$RUNNER_TEMP/foundation-ca.crt" npm --prefix tests/browser test
           fi
       - uses: actions/upload-artifact@v4
