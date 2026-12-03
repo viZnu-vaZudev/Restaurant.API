@@ -143,8 +143,8 @@ public sealed class SaasTenantService(SaasStore store, TimeProvider clock)
                           s.created_at DESC, s.id DESC LIMIT 1
                ), 'draft') AS status
         FROM tenant.tenants t
-        JOIN saas.tenant_owners ownership ON ownership.tenant_id = t.id
+        LEFT JOIN saas.tenant_owners ownership ON ownership.tenant_id = t.id
         """;
 
-    private sealed record TenantRow(Guid Id, string Name, Guid OwnerId, string Status);
+    private sealed record TenantRow(Guid Id, string Name, Guid? OwnerId, string Status);
 }

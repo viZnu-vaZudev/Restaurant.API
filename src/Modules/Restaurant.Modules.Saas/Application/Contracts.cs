@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace Restaurant.Modules.Saas.Application;
 
 public sealed record ItemList<T>(IEnumerable<T> Items);
-public sealed record Tenant(Guid Id, string Name, string Status, Guid OwnerId, IEnumerable<OnboardingStep> Steps);
+public sealed record Tenant(Guid Id, string Name, string Status, Guid? OwnerId, IEnumerable<OnboardingStep> Steps);
 public sealed record OnboardingStep(string Step, bool Completed);
 public sealed record Branch(Guid Id, string Name);
 public sealed record Plan(Guid Id, string Name, string Tier, string BillingCycle, long PriceMinor, int TrialDays,

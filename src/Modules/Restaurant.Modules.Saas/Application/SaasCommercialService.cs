@@ -4,7 +4,7 @@ using Restaurant.Modules.Saas.Infrastructure;
 
 namespace Restaurant.Modules.Saas.Application;
 
-public sealed class SaasCommercialService(SaasTenantService tenants, TimeProvider clock)
+public sealed class SaasCommercialService(SaasTenantService tenants, SaasStore store, TimeProvider clock)
 {
     internal const string SubscriptionSelect = """
         SELECT id, tenant_id AS TenantId, plan_id AS PlanId, status, branch_count AS BranchCount,
@@ -123,10 +123,25 @@ public sealed class SaasCommercialService(SaasTenantService tenants, TimeProvide
             return await data.Require<Subscription>(SubscriptionSelect + " WHERE id=@id AND tenant_id=@tenantId", new { id, tenantId });
         }, cancellation);
 
-    public Task<ItemList<Payment>> Payments(ClaimsPrincipal user, bool admin, Guid tenantId, CancellationToken cancellation) =>
-        tenants.Run(user, admin, tenantId, "saas.subscriptions.read", async data =>
-            new ItemList<Payment>(await data.Read<Payment>(PaymentSelect +
-                " WHERE tenant_id=@tenantId ORDER BY recorded_at DESC, id DESC LIMIT 100", new { tenantId })), cancellation);
+    public Task<ItemList<Payment>> Payments(ClaimsPrincipal user, bool admin, Guid tenantId, CancellationToken cancellation)
+    {
+        async Task<ItemList<Payment>> List(SaasData data) => new(await data.Read<Payment>(PaymentSelect +
+            " WHERE tenant_id=@tenantId ORDER BY recorded_at DESC, id DESC LIMIT 100", new { tenantId }));
+
+        if (!admin)
+        {
+            return tenants.Run(user, false, tenantId, "", List, cancellation);
+        }
+
+        return store.Run(SaasAccess.RequireAdmin(user), tenantId, async data =>
+        {
+            if (!await data.Scalar<bool>("SELECT saas.has_permission('saas.subscriptions.read')"))
+            {
+                await data.RequirePermission("saas.payments.verify");
+            }
+            return await List(data);
+        }, cancellation);
+    }
 
     public Task<Payment> RequestPayment(ClaimsPrincipal user, Guid tenantId, PaymentInput input, CancellationToken cancellation) =>
         tenants.Run(user, false, tenantId, "", async data =>
@@ -209,6 +224,13 @@ public sealed class SaasCommercialService(SaasTenantService tenants, TimeProvide
             {
                 case "activate" when status is "pending" or "trialing" or "suspended" or "expired":
                 case "renew" when status is "active" or "trialing" or "expired":
+                    if (status != "pending" && await data.Scalar<bool>("""
+                        SELECT EXISTS (SELECT 1 FROM saas.subscriptions
+                            WHERE tenant_id=@tenantId AND id<>@subscriptionId AND status='pending')
+                        """, scope))
+                    {
+                        throw new SaasProblem(409, "A newer subscription is awaiting activation");
+                    }
                     var branchCount = await data.Scalar<int>(
                         "SELECT saas.subscription_branch_count(@tenantId)", scope);
                     if (branchCount > subscription.BranchCount)

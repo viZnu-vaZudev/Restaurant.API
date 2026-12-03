@@ -267,14 +267,14 @@ public sealed class SaasOperationsService(SaasStore store, SaasTenantService ten
             {
                 var info = await data.Require<PublicTenant>("SELECT id,name FROM tenant.tenants WHERE id=@TenantId",
                     new { grant.TenantId });
-                tenant = new Tenant(info.Id, info.Name, "", Guid.Empty, []);
+                tenant = new Tenant(info.Id, info.Name, "", null, []);
             }
             else
             {
                 var steps = await data.Read<OnboardingStep>(
                     "SELECT step,completed FROM saas.onboarding_steps WHERE tenant_id=@TenantId ORDER BY step",
                     new { grant.TenantId });
-                tenant = new Tenant(grant.TenantId, "", "", Guid.Empty, steps);
+                tenant = new Tenant(grant.TenantId, "", "", null, steps);
             }
 
             await data.Audit(actor, grant.TenantId, "support.access", id, new { grant.Permission });

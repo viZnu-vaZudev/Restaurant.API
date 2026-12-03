@@ -62,10 +62,14 @@ test('An explicitly permitted Global Admin configures a subscription plan', asyn
   await page.locator('#admin-create-plan-trialDays').fill('21');
   await page.locator('#admin-create-plan-features').fill('reports');
   await page.locator('#admin-create-plan-limits').fill('aiRequests=250');
+  await page.locator('#admin-create-plan-active').selectOption('true');
   await page.getByRole('button', { name: 'Create plan' }).click();
 
   const plan = page.getByRole('row', { name: /Browser annual plan/ });
-  await expect(plan).toBeVisible();
+  await expect.poll(async () => {
+    if (await plan.isVisible()) return 'Plan listed';
+    return (await page.getByRole('alert').allTextContents()).join(' ');
+  }).toBe('Plan listed');
   await expect(plan).toContainText(/annual/i);
   await expect(plan).toContainText('429.75');
   await expect(plan).toContainText('21');

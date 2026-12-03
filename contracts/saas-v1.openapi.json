@@ -4552,7 +4552,8 @@
             "type": "string"
           },
           "ownerId": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
           },
           "steps": {
             "type": "array",
