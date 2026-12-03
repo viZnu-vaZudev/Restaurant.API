@@ -10,7 +10,7 @@ builder.Services.AddFoundationIdentity(builder.Configuration, builder.Environmen
 builder.Services.AddScoped<FoundationService>();
 builder.Services.AddScoped<IFoundationRepository, FoundationRepository>();
 builder.Services.AddSingleton<RuntimeDatabaseGuard>();
-builder.Services.AddControllers();
+builder.Services.AddControllersWithViews();
 builder.Services.AddProblemDetails(options =>
 {
     options.CustomizeProblemDetails = context =>

@@ -1,7 +1,9 @@
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 using Restaurant.Api.Identity;
 using Restaurant.Modules.Foundation.Application;
 using Restaurant.Modules.Foundation.Domain;
@@ -14,7 +16,9 @@ namespace Restaurant.Api.Controllers;
 public sealed class SessionController(
     FoundationService foundation,
     FoundationIdentitySettings settings,
-    IAntiforgery antiforgery) : ControllerBase
+    IAntiforgery antiforgery,
+    IOptionsMonitor<OpenIdConnectOptions> oidc,
+    ILogger<SessionController> logger) : ControllerBase
 {
     [HttpGet]
     public ActionResult<FoundationSession> Get() =>
@@ -23,7 +27,7 @@ public sealed class SessionController(
             : Ok(new FoundationSession(false, null));
 
     [HttpGet("login")]
-    public IActionResult Login([FromQuery] string? app)
+    public async Task<IActionResult> Login([FromQuery] string? app, CancellationToken cancellationToken)
     {
         if (!FoundationAccess.TryParseApp(app, out var target))
         {
@@ -32,6 +36,23 @@ public sealed class SessionController(
 
         if (!settings.HasDatabase || settings.BffSecret is null)
         {
+            return Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Sign-in unavailable");
+        }
+
+        try
+        {
+            var configuration = oidc.Get(FoundationIdentitySettings.OidcScheme).ConfigurationManager;
+            if (configuration is null)
+            {
+                return Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Sign-in unavailable");
+            }
+
+            await configuration.GetConfigurationAsync(cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+        catch (InvalidOperationException)
+        {
+            logger.LogWarning("The Foundation identity provider configuration could not be obtained.");
             return Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Sign-in unavailable");
         }
 

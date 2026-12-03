@@ -93,6 +93,20 @@ public sealed class FoundationContractTests(WebApplicationFactory<Program> facto
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
     }
 
+    [Theory]
+    [InlineData("sign-in")]
+    [InlineData("mfa")]
+    public async Task Credential_forms_reject_posts_without_antiforgery(string form)
+    {
+        using var client = CreateClient();
+        using var body = new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["returnUrl"] = "/connect/authorize?client_id=test"
+        });
+        using var response = await client.PostAsync("/identity/" + form, body);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
     private HttpClient CreateClient(string scheme = "https") => factory.CreateClient(
         new WebApplicationFactoryClientOptions
         {
