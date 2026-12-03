@@ -68,7 +68,9 @@ test('An explicitly permitted Global Admin configures a subscription plan', asyn
   const plan = page.getByRole('row', { name: /Browser annual plan/ });
   await expect.poll(async () => {
     if (await plan.isVisible()) return 'Plan listed';
-    return (await page.getByRole('alert').allTextContents()).join(' ');
+    const errors = await page.getByRole('alert').allTextContents();
+    const invalid = await page.locator('[aria-invalid="true"]').evaluateAll((fields) => fields.map((field) => field.id));
+    return [...errors, ...invalid].join(' ');
   }).toBe('Plan listed');
   await expect(plan).toContainText(/annual/i);
   await expect(plan).toContainText('429.75');
