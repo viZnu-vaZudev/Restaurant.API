@@ -1,0 +1,46 @@
+# Foundation API
+
+Foundation uses ASP.NET Core 10, OpenIddict, ASP.NET Core Identity and PostgreSQL. The Angular applications call the same-origin versioned contract. The Development host can serve the three built applications from a single HTTPS origin for local integration.
+
+## Development and verification
+
+Use the SDK pinned in `global.json`. Build and test from the API repository root.
+
+```sh
+dotnet build Restaurant.slnx
+dotnet test Restaurant.slnx
+```
+
+On a disposable PostgreSQL 17 database, apply `database/bootstrap-roles.sql` as the cluster administrator and provision a database owner for migrations. Create a separate non-superuser, NOBYPASSRLS runtime login that inherits `restaurant_runtime`. The runtime login needs database CONNECT and must have no CREATE rights in the application database or schemas. See [database setup](../../database/README.md).
+
+Supply credentials through the environment or an approved secret provider. Set `ASPNETCORE_ENVIRONMENT=Development`, `ConnectionStrings__FoundationMigration`, and `Foundation__BffSecret` (a random secret of at least 32 characters). The Development issuer defaults to `https://localhost:7044/`. Set `Foundation__Issuer` to the same absolute HTTPS origin as the browser and server backchannel when using another hostname or port.
+
+```sh
+dotnet run --project src/Restaurant.Api -- --migrate
+```
+
+The migration creates the Identity, audit and tenant schemas and registers the confidential PKCE client. It is safe to rerun with the same configuration. Use the same BFF secret at runtime. A change to the secret must be coordinated with migration/client registration.
+
+For synthetic sign-in fixtures, set `Foundation__Provision__Email`, `Foundation__Provision__DisplayName`, and `Foundation__Provision__Password` in the migration environment. Use an independent, synthetic password that passes the Identity policy. For a Global Admin fixture set `Foundation__Provision__GlobalAdmin=true` and supply an authenticator key via `Foundation__Provision__AuthenticatorKey` (32 uppercase base32 characters). Other fixtures can opt into MFA by supplying the key without the Global Admin flag.
+
+```sh
+dotnet run --project src/Restaurant.Api -- --provision-user
+```
+
+Provisioning prints the user UUID. Add a tenant, branch, and `portal.access` branch grant for the portal user using the disposable database administrator. The portal eligibility check resolves the user from the authenticated server session and checks their live branch grants. Global Admin eligibility requires an active admin role and verified TOTP.
+
+Start the HTTPS host with `ConnectionStrings__Foundation` pointing to the separate restricted runtime login. Remove the migration connection from the serving process environment. The API checks the role and database isolation safeguards before handling identity and session-cookie requests.
+
+```sh
+dotnet run --project src/Restaurant.Api --urls https://localhost:7044
+```
+
+Trust the development HTTPS certificate in both the browser and the server's trust store. For an isolated local CA, supply `Foundation__BackchannelCaPath` in Development and configure Kestrel with a certificate issued by that CA and valid for the configured issuer hostname. The backchannel still verifies certificate identity and trust. Never disable verification. Set `Foundation__UiRoot` in Development to an absolute directory containing `customer/index.html`, `portal/index.html`, and `global-admin/index.html` alongside their build assets. The applications are served at `/`, `/portal/` and `/global-admin/`.
+
+The public readiness endpoint is `/api/v1/foundation/status`. It reports 503 when the database is missing, unmigrated, or the runtime isolation check fails. The [Foundation OpenAPI contract](../../contracts/foundation-v1.openapi.json) is served at `/openapi/v1.json` in Development.
+
+## Authentication defaults
+
+Identity and session endpoints require HTTPS. Identity accepts verified-email accounts and applies five-attempt lockout. The browser stores secure HttpOnly cookies and keeps OIDC tokens in the encrypted PostgreSQL BFF ticket store. The antiforgery token comes from `GET /api/v1/session/csrf`. Logout validates `X-CSRF-TOKEN`, revokes the server-side browser session, and clears both session cookies. An administrator's role removal, disabling MFA, an account lockout or disablement, and a changed Identity security stamp invalidate the applicable active session.
+
+Development OpenIddict signing keys are ephemeral. Outside Development, configuration requires an explicit HTTPS issuer, separate OpenIddict signing and encryption certificates, and a persistent Data Protection key directory protected by a certificate. Certificate settings are `Foundation__SigningCertificatePath`, `Foundation__EncryptionCertificatePath`, and `Foundation__DataProtectionCertificatePath` with corresponding `CertificatePassword` values, plus `Foundation__DataProtectionPath`. Set `AllowedHosts` to the expected application hosts. Session lifetime, deployment topology, identity onboarding and operator credential lifecycle remain subject to the approved architecture's later modules and production design.

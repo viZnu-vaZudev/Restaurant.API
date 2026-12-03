@@ -1,0 +1,102 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.AspNetCore.Mvc.Testing;
+
+namespace Restaurant.Api.Tests;
+
+public sealed class FoundationContractTests(WebApplicationFactory<Program> factory)
+    : IClassFixture<WebApplicationFactory<Program>>
+{
+    [Fact]
+    public async Task Missing_database_reports_unavailable_with_matching_correlation()
+    {
+        using var client = CreateClient();
+        using var response = await client.GetAsync("/api/v1/foundation/status");
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(503, body.GetProperty("status").GetInt32());
+        Assert.Equal(response.Headers.GetValues("X-Correlation-ID").Single(),
+            body.GetProperty("correlationId").GetString());
+    }
+
+    [Fact]
+    public async Task Anonymous_session_contains_no_identity_or_tokens_and_is_not_cacheable()
+    {
+        using var client = CreateClient();
+        using var response = await client.GetAsync("/api/v1/session");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(body.GetProperty("authenticated").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("displayName").ValueKind);
+        Assert.Equal(2, body.EnumerateObject().Count());
+    }
+
+    [Theory]
+    [InlineData("portal")]
+    [InlineData("globalAdmin")]
+    public async Task Anonymous_app_access_is_denied(string app)
+    {
+        using var client = CreateClient();
+        using var response = await client.GetAsync("/api/v1/session/access?app=" + app);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Null(response.Headers.Location);
+    }
+
+    [Theory]
+    [InlineData("/api/v1/session/login?app=https://untrusted.example")]
+    [InlineData("/api/v1/session/access?app=unknown")]
+    [InlineData("/identity/sign-in?returnUrl=https://untrusted.example")]
+    public async Task Invalid_app_or_return_url_is_rejected_without_redirect(string route)
+    {
+        using var client = CreateClient();
+        using var response = await client.GetAsync(route);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Null(response.Headers.Location);
+    }
+
+    [Theory]
+    [InlineData("/api/v1/session/login?app=portal")]
+    [InlineData("/identity/sign-in?returnUrl=%2Fconnect%2Fauthorize%3Ftest%3D1")]
+    [InlineData("/api/v1/session/csrf")]
+    public async Task Sensitive_routes_reject_http(string route)
+    {
+        using var client = CreateClient("http");
+        using var response = await client.GetAsync(route);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Null(response.Headers.Location);
+        Assert.False(response.Headers.Contains("Set-Cookie"));
+    }
+
+    [Fact]
+    public async Task Logout_requires_valid_antiforgery_header_and_cookie()
+    {
+        using var client = CreateClient();
+        using var invalid = await client.PostAsync("/api/v1/session/logout", null);
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+
+        using var tokenResponse = await client.GetAsync("/api/v1/session/csrf");
+        Assert.Equal(HttpStatusCode.OK, tokenResponse.StatusCode);
+        var cookie = tokenResponse.Headers.GetValues("Set-Cookie").Single();
+        Assert.StartsWith("__Host-restaurant-csrf=", cookie);
+        Assert.Contains("; secure", cookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("; httponly", cookie, StringComparison.OrdinalIgnoreCase);
+        var token = (await tokenResponse.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("requestToken").GetString();
+        Assert.False(string.IsNullOrEmpty(token));
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/session/logout");
+        request.Headers.Add("X-CSRF-TOKEN", token);
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+    }
+
+    private HttpClient CreateClient(string scheme = "https") => factory.CreateClient(
+        new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri(scheme + "://localhost"),
+            AllowAutoRedirect = false
+        });
+}

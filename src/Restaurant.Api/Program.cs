@@ -1,0 +1,125 @@
+using System.Threading.RateLimiting;
+using Microsoft.Extensions.FileProviders;
+using Restaurant.Api.Identity;
+using Restaurant.Modules.Foundation.Application;
+using Restaurant.Modules.Foundation.Infrastructure;
+
+var initialization = args.FirstOrDefault() is "--migrate" or "--provision-user";
+var builder = WebApplication.CreateBuilder(initialization ? [] : args);
+builder.Services.AddFoundationIdentity(builder.Configuration, builder.Environment, initialization);
+builder.Services.AddScoped<FoundationService>();
+builder.Services.AddScoped<IFoundationRepository, FoundationRepository>();
+builder.Services.AddSingleton<RuntimeDatabaseGuard>();
+builder.Services.AddControllers();
+builder.Services.AddProblemDetails(options =>
+{
+    options.CustomizeProblemDetails = context =>
+        context.ProblemDetails.Extensions["correlationId"] = context.HttpContext.TraceIdentifier;
+});
+builder.Services.AddAntiforgery(options =>
+{
+    options.HeaderName = "X-CSRF-TOKEN";
+    options.Cookie.Name = "__Host-restaurant-csrf";
+    options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SameSite = SameSiteMode.Strict;
+});
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("identity", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 30,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0
+        }));
+});
+
+var app = builder.Build();
+if (initialization)
+{
+    await FoundationSetup.RunAsync(app.Services, args[0], app.Lifetime.ApplicationStopping);
+    return;
+}
+
+app.Use(async (context, next) =>
+{
+    context.TraceIdentifier = System.Diagnostics.Activity.Current?.TraceId.ToHexString()
+        ?? Guid.NewGuid().ToString("N");
+    context.Response.OnStarting(() =>
+    {
+        context.Response.Headers["X-Correlation-ID"] = context.TraceIdentifier;
+        context.Response.Headers.XContentTypeOptions = "nosniff";
+        context.Response.Headers["Referrer-Policy"] = "no-referrer";
+        return Task.CompletedTask;
+    });
+    await next(context);
+});
+app.UseExceptionHandler();
+app.UseStatusCodePages();
+app.UseRouting();
+app.UseRateLimiter();
+app.Use(async (context, next) =>
+{
+    var settings = context.RequestServices.GetRequiredService<FoundationIdentitySettings>();
+    var path = context.Request.Path;
+    var authenticationRoute = path.StartsWithSegments("/connect") ||
+        path.StartsWithSegments("/identity") || path == "/signin-oidc" ||
+        path == "/api/v1/session/login";
+    var requiresHttps = authenticationRoute || path.StartsWithSegments("/api/v1/session");
+    var hasSession = context.Request.Cookies.ContainsKey("__Host-restaurant-session");
+    if (requiresHttps && !context.Request.IsHttps)
+    {
+        await Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "HTTPS is required")
+            .ExecuteAsync(context);
+        return;
+    }
+
+    if (settings.HasDatabase && (authenticationRoute || hasSession) &&
+        !await context.RequestServices.GetRequiredService<RuntimeDatabaseGuard>()
+            .IsIsolatedAsync(context.RequestAborted))
+    {
+        await Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "Foundation unavailable")
+            .ExecuteAsync(context);
+        return;
+    }
+
+    await next(context);
+});
+app.UseAuthentication();
+app.UseAuthorization();
+app.MapControllers();
+
+if (app.Environment.IsDevelopment())
+{
+    app.MapGet("/openapi/v1.json", () => Results.File(
+        Path.Combine(AppContext.BaseDirectory, "contracts", "foundation-v1.openapi.json"),
+        "application/json"));
+    if (builder.Configuration["Foundation:UiRoot"] is { Length: > 0 } root)
+    {
+        var files = new PhysicalFileProvider(Path.GetFullPath(root));
+        MapUi("customer", "");
+        MapUi("portal", "/portal");
+        MapUi("global-admin", "/global-admin");
+
+        void MapUi(string folder, string prefix)
+        {
+            var path = Path.Combine(files.Root, folder);
+            if (!Directory.Exists(path))
+            {
+                return;
+            }
+
+            var provider = new PhysicalFileProvider(path);
+            app.UseStaticFiles(new StaticFileOptions { FileProvider = provider, RequestPath = prefix });
+            app.MapGet(prefix + "/", () => Results.File(Path.Combine(path, "index.html"), "text/html"));
+        }
+    }
+}
+
+await app.RunAsync();
+
+public partial class Program;
