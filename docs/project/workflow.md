@@ -1,5 +1,7 @@
 # Agent workflow
 
+Complete module delivery is mandatory for the Restaurant AI Factory. The BA supplies the full acceptance criteria for the approved module. The Orchestrator coordinates the UI, API, and database specialists on dedicated feature branches, records the shared contracts, and integrates all applicable components for independent verification.
+
 ## Requirements and approval
 
 1. The Business Analyst receives all product questions, including questions from specialists. Only the BA interviews the product owner. Ask one to five questions per round and record the timestamped discussion with the [discussion template](../business/discussions/template.md).
@@ -23,6 +25,8 @@ Requirement approval alone allows implementation. Explicit publication authoriza
 8. Re-read the current issue and latest owner decision before publication. Prepare a cross-fork PR for each affected repository. Verify the explicit publication grant, including a grant recorded with requirement approval. Keep the evidence for each decision distinct. If the grant still covers the exact requirement, scope, and target, publish after checks pass without asking again. Verify the repository pair, target branch, and reviewed head SHA before publication. The base is the approved target branch in the matching `viZnu-vaZudev` upstream. The head is `vvvazudev-dev:<feature-branch>` in the corresponding fork. Reference the requirement approval, paired PR if applicable, checks, and known limitations. Notify the owner when the PR is open, with its link, reviewed SHA, test results, and limitations. Only `viZnu-vaZudev` decides and performs upstream merges.
 
 ## Review and progress in chat
+
+Independent QA verifies the integrated module with applicable functional, integration, security, and regression checks. The Orchestrator sends defects to the responsible specialist and returns corrected module heads to QA for retesting. Publish coordinated PRs only after all mandatory checks pass. Send one review with the paired links, completed capabilities, actual test results, screenshots where applicable, database changes, known limitations, and actual token consumption when available. Wait for owner approval and confirmed human merge before starting the next module. Deployment remains deferred.
 
 | Owner message | BA response |
 | --- | --- |

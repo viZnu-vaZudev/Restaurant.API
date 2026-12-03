@@ -1,0 +1,234 @@
+name: Foundation API
+
+on:
+  push:
+    branches:
+      - 'feature/module-01-foundation'
+      - 'main'
+  pull_request:
+    branches:
+      - 'main'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: viZnu-vaZudev/Restaurant.API
+          ref: ${{ github.event.pull_request.base.sha || 'main' }}
+          path: upstream
+          persist-credentials: false
+      - name: Check the Foundation v1 OpenAPI contract
+        env:
+          ARCHIVE: oasdiff_1.41.0_linux_amd64.tar.gz
+          SHA256: 96365453163118e6503eb71742643d9ee67f91aedbaadd1a1ce9c6213e3b71c7
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location \
+            "https://github.com/oasdiff/oasdiff/releases/download/v1.41.0/$ARCHIVE" \
+            --output "$RUNNER_TEMP/$ARCHIVE"
+          printf '%s  %s\n' "$SHA256" "$RUNNER_TEMP/$ARCHIVE" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/$ARCHIVE" -C "$RUNNER_TEMP" oasdiff
+          contract=contracts/foundation-v1.openapi.json
+          baseline="upstream/$contract"
+          if [[ ! -f "$baseline" ]]; then
+            echo "Establishing the first Foundation v1 contract."
+            baseline="$contract"
+          fi
+          "$RUNNER_TEMP/oasdiff" breaking --fail-on ERR "$baseline" "$contract"
+
+  api-and-postgresql:
+    runs-on: ubuntu-22.04
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: foundation-ephemeral-ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/checkout@v4
+        if: github.repository == 'vvvazudev-dev/Restaurant.API' && github.ref == 'refs/heads/feature/module-01-foundation'
+        with:
+          repository: vvvazudev-dev/Restaurant.UI
+          ref: feature/module-01-foundation
+          path: paired-ui
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        if: github.repository == 'vvvazudev-dev/Restaurant.API' && github.ref == 'refs/heads/feature/module-01-foundation'
+        with:
+          node-version: '24'
+      - name: Build the paired UI candidate and install browser test dependencies
+        if: github.repository == 'vvvazudev-dev/Restaurant.API' && github.ref == 'refs/heads/feature/module-01-foundation'
+        run: |
+          set -euo pipefail
+          ui_root="$RUNNER_TEMP/foundation-ui"
+          cmp contracts/foundation-v1.openapi.json paired-ui/contracts/foundation-v1.openapi.json
+          printf 'Paired UI commit `%s`\n' "$(git -C paired-ui rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+          for app in Customer Portal GlobalAdmin; do
+            case "$app" in
+              Customer) directory=customer ;;
+              Portal) directory=portal ;;
+              GlobalAdmin) directory=global-admin ;;
+            esac
+            npm --prefix "paired-ui/Restaurant.$app" ci
+            npm --prefix "paired-ui/Restaurant.$app" run build
+            mkdir -p "$ui_root/$directory"
+            cp -a "paired-ui/Restaurant.$app/dist/browser/." "$ui_root/$directory/"
+          done
+          npm --prefix tests/browser ci
+          (cd tests/browser && npx playwright install --with-deps chromium)
+          sudo apt-get install -y libnss3-tools
+          echo "Foundation__UiRoot=$ui_root" >> "$GITHUB_ENV"
+      - name: Build and test the .NET API
+        run: |
+          dotnet build src/Restaurant.Api/Restaurant.Api.csproj --configuration Release
+          dotnet test tests/Restaurant.Api.Tests/Restaurant.Api.Tests.csproj --configuration Release
+      - name: Migrate PostgreSQL and verify the HTTPS contract
+        env:
+          PGPASSWORD: foundation-ephemeral-ci
+          ASPNETCORE_ENVIRONMENT: Development
+          Foundation__Issuer: https://localhost:7044/
+        run: |
+          set -euo pipefail
+          migrator_password="$(openssl rand -hex 24)"
+          runtime_password="$(openssl rand -hex 24)"
+          certificate_password="$(openssl rand -hex 24)"
+          export Foundation__BffSecret="$(openssl rand -hex 32)"
+          for value in "$migrator_password" "$runtime_password" "$certificate_password" "$Foundation__BffSecret"; do
+            echo "::add-mask::$value"
+          done
+
+          psql -X -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f database/bootstrap-roles.sql
+          psql -X -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -v migrator_password="$migrator_password" -v runtime_password="$runtime_password" <<'SQL'
+          CREATE ROLE restaurant_migrator LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD :'migrator_password';
+          CREATE ROLE restaurant_app LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD :'runtime_password';
+          GRANT restaurant_runtime TO restaurant_app;
+          CREATE DATABASE restaurant_ci OWNER restaurant_migrator;
+          REVOKE CONNECT ON DATABASE restaurant_ci FROM PUBLIC;
+          GRANT CONNECT ON DATABASE restaurant_ci TO restaurant_app;
+          SQL
+          unset PGPASSWORD
+          export ConnectionStrings__FoundationMigration="Host=127.0.0.1;Database=restaurant_ci;Username=restaurant_migrator;Password=$migrator_password"
+          export ConnectionStrings__Foundation="Host=127.0.0.1;Database=restaurant_ci;Username=restaurant_app;Password=$runtime_password"
+          dotnet run --project src/Restaurant.Api --configuration Release --no-build -- --migrate
+          if [[ -n "${Foundation__UiRoot:-}" ]]; then
+            export FOUNDATION_BROWSER_PASSWORD="Ci!9$(openssl rand -hex 24)"
+            export FOUNDATION_BROWSER_TOTP="$(openssl rand 20 | base32)"
+            echo "::add-mask::$FOUNDATION_BROWSER_PASSWORD"
+            echo "::add-mask::$FOUNDATION_BROWSER_TOTP"
+            export Foundation__Provision__Password="$FOUNDATION_BROWSER_PASSWORD"
+            Foundation__Provision__Email=portal@foundation.example.test \
+              Foundation__Provision__DisplayName='Foundation staff' \
+              dotnet run --project src/Restaurant.Api --configuration Release --no-build -- --provision-user
+            Foundation__Provision__Email=admin@foundation.example.test \
+              Foundation__Provision__DisplayName='Foundation admin' \
+              Foundation__Provision__GlobalAdmin=true \
+              Foundation__Provision__AuthenticatorKey="$FOUNDATION_BROWSER_TOTP" \
+              dotnet run --project src/Restaurant.Api --configuration Release --no-build -- --provision-user
+            unset Foundation__Provision__Password
+            PGPASSWORD=foundation-ephemeral-ci psql -X -h localhost -U postgres -d restaurant_ci -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO tenant.tenants (id, name) VALUES ('00000000-0000-4000-8000-000000000001', 'Foundation fixture');
+          INSERT INTO tenant.branches (tenant_id, id, name)
+          VALUES ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002', 'Fixture branch');
+          INSERT INTO tenant.branch_memberships (user_id, tenant_id, branch_id, permission)
+          SELECT id, '00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002', 'portal.access'
+          FROM identity.users WHERE email = 'portal@foundation.example.test';
+          SQL
+          fi
+          unset ConnectionStrings__FoundationMigration
+          PGHOST=127.0.0.1 PGUSER=postgres PGDATABASE=restaurant_ci \
+            PGPASSWORD=foundation-ephemeral-ci database/tests/run-rls.sh
+          FOUNDATION_TEST_RUNTIME_CONNECTION="$ConnectionStrings__Foundation" \
+            dotnet run --project tests/Restaurant.Foundation.Database.Tests --configuration Release
+
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=Foundation test CA' \
+            -addext 'basicConstraints=critical,CA:TRUE' \
+            -addext 'keyUsage=critical,keyCertSign,cRLSign' \
+            -keyout "$RUNNER_TEMP/foundation-ca.key" -out "$RUNNER_TEMP/foundation-ca.crt"
+          openssl req -new -newkey rsa:2048 -nodes -subj /CN=localhost \
+            -keyout "$RUNNER_TEMP/foundation.key" -out "$RUNNER_TEMP/foundation.csr"
+          printf 'subjectAltName=DNS:localhost\nextendedKeyUsage=serverAuth\ncrlDistributionPoints=URI:http://127.0.0.1:7045/foundation.crl\n' > "$RUNNER_TEMP/foundation.ext"
+          openssl x509 -req -in "$RUNNER_TEMP/foundation.csr" -days 1 \
+            -CA "$RUNNER_TEMP/foundation-ca.crt" -CAkey "$RUNNER_TEMP/foundation-ca.key" -CAcreateserial \
+            -extfile "$RUNNER_TEMP/foundation.ext" -out "$RUNNER_TEMP/foundation.crt"
+          mkdir "$RUNNER_TEMP/foundation-revocation"
+          touch "$RUNNER_TEMP/foundation-issuer-index"
+          cat > "$RUNNER_TEMP/foundation-issuer.cnf" <<CONFIG
+          [ca]
+          default_ca = fixture_ca
+          [fixture_ca]
+          database = $RUNNER_TEMP/foundation-issuer-index
+          private_key = $RUNNER_TEMP/foundation-ca.key
+          certificate = $RUNNER_TEMP/foundation-ca.crt
+          default_md = sha256
+          default_crl_days = 1
+          CONFIG
+          openssl ca -config "$RUNNER_TEMP/foundation-issuer.cnf" -gencrl \
+            -out "$RUNNER_TEMP/foundation-revocation.pem"
+          openssl verify -crl_check -CAfile "$RUNNER_TEMP/foundation-ca.crt" \
+            -CRLfile "$RUNNER_TEMP/foundation-revocation.pem" "$RUNNER_TEMP/foundation.crt"
+          openssl crl -in "$RUNNER_TEMP/foundation-revocation.pem" -outform DER \
+            -out "$RUNNER_TEMP/foundation-revocation/foundation.crl"
+          python3 -m http.server 7045 --bind 127.0.0.1 --directory "$RUNNER_TEMP/foundation-revocation" &
+          crl_pid=$!
+          trap 'kill "$crl_pid" 2>/dev/null || true' EXIT
+          openssl pkcs12 -export -inkey "$RUNNER_TEMP/foundation.key" \
+            -in "$RUNNER_TEMP/foundation.crt" -out "$RUNNER_TEMP/foundation.pfx" \
+            -passout "pass:$certificate_password"
+          export ASPNETCORE_Kestrel__Certificates__Default__Path="$RUNNER_TEMP/foundation.pfx"
+          export ASPNETCORE_Kestrel__Certificates__Default__Password="$certificate_password"
+          export Foundation__BackchannelCaPath="$RUNNER_TEMP/foundation-ca.crt"
+          cat /etc/ssl/certs/ca-certificates.crt "$RUNNER_TEMP/foundation-ca.crt" > "$RUNNER_TEMP/foundation-ca.pem"
+          export SSL_CERT_FILE="$RUNNER_TEMP/foundation-ca.pem"
+          dotnet run --project src/Restaurant.Api --configuration Release --no-build --urls https://localhost:7044 > "$RUNNER_TEMP/foundation-api.log" 2>&1 &
+          api_pid=$!
+          trap 'kill "$api_pid" "$crl_pid" 2>/dev/null || true' EXIT
+          if ! curl --fail --silent --show-error --retry 20 --retry-all-errors --retry-delay 1 \
+            --cacert "$RUNNER_TEMP/foundation-ca.crt" \
+            https://localhost:7044/api/v1/foundation/status --output /dev/null; then
+            cat "$RUNNER_TEMP/foundation-api.log"
+            exit 1
+          fi
+          python3 tests/contracts/check_foundation_http.py https://localhost:7044 \
+            --ca "$RUNNER_TEMP/foundation-ca.crt"
+          curl --fail --silent --show-error --cacert "$RUNNER_TEMP/foundation-ca.crt" \
+            https://localhost:7044/openapi/v1.json --output "$RUNNER_TEMP/runtime-contract.json"
+          cmp contracts/foundation-v1.openapi.json "$RUNNER_TEMP/runtime-contract.json"
+          if [[ -n "${Foundation__UiRoot:-}" ]]; then
+            nss_path="$HOME/.pki/nssdb"
+            mkdir -p "$nss_path"
+            if [[ ! -f "$nss_path/cert9.db" ]]; then
+              certutil -N -d "sql:$nss_path" --empty-password
+            fi
+            certutil -A -d "sql:$nss_path" -n restaurant-foundation-test -t 'C,,' \
+              -i "$RUNNER_TEMP/foundation-ca.crt"
+            trap 'kill "$api_pid" "$crl_pid" 2>/dev/null || true; certutil -D -d "sql:$nss_path" -n restaurant-foundation-test' EXIT
+            NODE_EXTRA_CA_CERTS="$RUNNER_TEMP/foundation-ca.crt" npm --prefix tests/browser test
+          fi
+      - uses: actions/upload-artifact@v4
+        if: success() && github.repository == 'vvvazudev-dev/Restaurant.API' && github.ref == 'refs/heads/feature/module-01-foundation'
+        with:
+          name: foundation-browser-screenshots
+          path: tests/browser/test-results/**/*.png
