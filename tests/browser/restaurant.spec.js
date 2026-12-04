@@ -46,8 +46,13 @@ test('An owner saves and reopens restaurant and branch profiles', async ({ page 
   await page.getByLabel(/^Address\b/).fill('42 Market Road');
   await page.getByLabel(/^Welcome message\b/).fill('Welcome to our Market Road restaurant');
   await expect(page.getByRole('heading', { name: 'Branding preview' })).toBeVisible();
+  await expect(page.getByText('Welcome to our Market Road restaurant', { exact: true })).toBeVisible();
+  await expect(page.getByLabel(/^Address\b/)).toHaveValue('42 Market Road');
   await page.getByRole('button', { name: 'Save profile', exact: true }).click();
   await expect(page.getByText('Profile saved.', { exact: true })).toBeVisible();
+  const saved = await request.get(`/api/v1/restaurant/tenants/${tenantId}/profile`);
+  expect(saved.ok()).toBe(true);
+  expect((await saved.json()).address).toBe('42 Market Road');
 
   await page.reload();
   await page.getByRole('button', { name: 'Restaurant profile', exact: true }).click();
