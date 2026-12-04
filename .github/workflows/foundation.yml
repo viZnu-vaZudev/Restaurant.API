@@ -181,6 +181,10 @@ jobs:
             PGPASSWORD=foundation-ephemeral-ci psql -X -h localhost -U postgres -d restaurant_ci \
               -v ON_ERROR_STOP=1 -f database/tests/verify-saas.sql
           fi
+          if [[ -f database/tests/verify-restaurant.sql ]]; then
+            PGPASSWORD=foundation-ephemeral-ci psql -X -h localhost -U postgres -d restaurant_ci \
+              -v ON_ERROR_STOP=1 -f database/tests/verify-restaurant.sql
+          fi
           FOUNDATION_TEST_RUNTIME_CONNECTION="$ConnectionStrings__Foundation" \
             dotnet run --project tests/Restaurant.Foundation.Database.Tests --configuration Release
 
@@ -241,6 +245,11 @@ jobs:
             curl --fail --silent --show-error --cacert "$RUNNER_TEMP/foundation-ca.crt" \
               https://localhost:7044/openapi/saas-v1.json --output "$RUNNER_TEMP/runtime-saas-contract.json"
             cmp contracts/saas-v1.openapi.json "$RUNNER_TEMP/runtime-saas-contract.json"
+          fi
+          if [[ -f contracts/restaurant-v1.openapi.json ]]; then
+            curl --fail --silent --show-error --cacert "$RUNNER_TEMP/foundation-ca.crt" \
+              https://localhost:7044/openapi/restaurant-v1.json --output "$RUNNER_TEMP/runtime-restaurant-contract.json"
+            cmp contracts/restaurant-v1.openapi.json "$RUNNER_TEMP/runtime-restaurant-contract.json"
           fi
           if [[ -n "${Foundation__UiRoot:-}" ]]; then
             nss_path="$HOME/.pki/nssdb"

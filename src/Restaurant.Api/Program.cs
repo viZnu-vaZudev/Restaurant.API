@@ -9,6 +9,7 @@ using Restaurant.Modules.Foundation.Application;
 using Restaurant.Modules.Foundation.Infrastructure;
 using Restaurant.Modules.Saas.Application;
 using Restaurant.Modules.Saas.Infrastructure;
+using Restaurant.Modules.Saas.RestaurantManagement;
 
 var initialization = args.FirstOrDefault() is "--migrate" or "--provision-user";
 var builder = WebApplication.CreateBuilder(initialization ? [] : args);
@@ -23,6 +24,8 @@ builder.Services.AddScoped<SaasRegistrationService>();
 builder.Services.AddScoped<SaasTenantService>();
 builder.Services.AddScoped<SaasCommercialService>();
 builder.Services.AddScoped<SaasOperationsService>();
+builder.Services.AddScoped<RestaurantProfileService>();
+builder.Services.AddScoped<RestaurantStaffService>();
 if (builder.Environment.IsDevelopment() &&
     builder.Configuration["Foundation:SaasVerificationDirectory"] is { Length: > 0 } verificationDirectory)
 {
@@ -94,7 +97,9 @@ app.Use(async (context, next) =>
         path.StartsWithSegments("/identity") || path == "/signin-oidc" ||
         path == "/api/v1/session/login";
     var saasRoute = path.StartsWithSegments("/api/v1/saas");
-    var requiresHttps = authenticationRoute || saasRoute || path.StartsWithSegments("/api/v1/session");
+    var restaurantRoute = path.StartsWithSegments("/api/v1/restaurant");
+    var restaurantRegistration = path.StartsWithSegments("/api/v1/restaurant/invitations/register");
+    var requiresHttps = authenticationRoute || saasRoute || restaurantRoute || path.StartsWithSegments("/api/v1/session");
     var hasSession = context.Request.Cookies.ContainsKey("__Host-restaurant-session");
     if (requiresHttps && !context.Request.IsHttps)
     {
@@ -103,7 +108,7 @@ app.Use(async (context, next) =>
         return;
     }
 
-    if (settings.HasDatabase && (authenticationRoute || hasSession) &&
+    if (settings.HasDatabase && (authenticationRoute || hasSession || restaurantRegistration) &&
         !await context.RequestServices.GetRequiredService<RuntimeDatabaseGuard>()
             .IsIsolatedAsync(context.RequestAborted))
     {
@@ -123,6 +128,16 @@ app.Use(async (context, next) =>
         return;
     }
 
+    if (restaurantRoute && (hasSession || restaurantRegistration) &&
+        (!settings.HasDatabase || !await context.RequestServices.GetRequiredService<RuntimeDatabaseGuard>()
+            .IsRestaurantIsolatedAsync(context.RequestAborted)))
+    {
+        await Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "Restaurant management unavailable")
+            .ExecuteAsync(context);
+        return;
+    }
+
     await next(context);
 });
 app.UseAuthentication();
@@ -136,6 +151,9 @@ if (app.Environment.IsDevelopment())
         "application/json"));
     app.MapGet("/openapi/saas-v1.json", () => Results.File(
         Path.Combine(AppContext.BaseDirectory, "contracts", "saas-v1.openapi.json"),
+        "application/json"));
+    app.MapGet("/openapi/restaurant-v1.json", () => Results.File(
+        Path.Combine(AppContext.BaseDirectory, "contracts", "restaurant-v1.openapi.json"),
         "application/json"));
     if (builder.Configuration["Foundation:UiRoot"] is { Length: > 0 } root)
     {

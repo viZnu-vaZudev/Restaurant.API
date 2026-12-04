@@ -5,7 +5,7 @@ using Restaurant.Modules.Saas.Application;
 
 namespace Restaurant.Api.Saas;
 
-/// <summary>Delivers owner verification and invitation codes through a configured TLS SMTP relay.</summary>
+/// <summary>Delivers verification and invitation codes through a configured TLS SMTP relay.</summary>
 public sealed class SmtpSaasVerificationDelivery(IConfiguration configuration) : ISaasVerificationDelivery
 {
     private readonly SmtpSettings? settings = ReadSettings(configuration.GetSection("Saas:Smtp"));
@@ -19,6 +19,7 @@ public sealed class SmtpSaasVerificationDelivery(IConfiguration configuration) :
         {
             "signup" => "Verify your Restaurant owner account",
             "invitation" => "Accept your Restaurant owner invitation",
+            "staff-invitation" => "Accept your Restaurant staff invitation",
             _ => throw new ArgumentException("Unknown verification purpose.", nameof(purpose))
         };
 

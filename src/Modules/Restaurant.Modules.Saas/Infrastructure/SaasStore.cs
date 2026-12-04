@@ -48,15 +48,20 @@ public sealed class SaasStore(IdentityDbContext database)
         catch (PostgresException error) when (error.SqlState is PostgresErrorCodes.UniqueViolation
             or PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected)
         {
-            throw new SaasProblem(409, "The record changed or already exists");
+            throw new SaasProblem(409, "The record changed or already exists",
+                "Reload the latest record before retrying.");
         }
-        catch (PostgresException error) when (error.SqlState == PostgresErrorCodes.ForeignKeyViolation)
+        catch (PostgresException error) when (error.SqlState is PostgresErrorCodes.ForeignKeyViolation or PostgresErrorCodes.NoDataFound)
         {
             throw new SaasProblem(404, "The related record is unavailable");
         }
         catch (PostgresException error) when (error.SqlState == PostgresErrorCodes.InsufficientPrivilege)
         {
             throw new SaasProblem(403, "Permission denied");
+        }
+        catch (PostgresException error) when (error.SqlState == PostgresErrorCodes.InvalidParameterValue)
+        {
+            throw new SaasProblem(400, "The request contains an invalid value");
         }
         catch (PostgresException error) when (error.SqlState is PostgresErrorCodes.CheckViolation or "P0001")
         {
