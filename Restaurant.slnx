@@ -4,6 +4,7 @@
   </Folder>
   <Folder Name="/src/Modules/">
     <Project Path="src/Modules/Restaurant.Modules.Foundation/Restaurant.Modules.Foundation.csproj" />
+    <Project Path="src/Modules/Restaurant.Modules.Saas/Restaurant.Modules.Saas.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Restaurant.Api.Tests/Restaurant.Api.Tests.csproj" />

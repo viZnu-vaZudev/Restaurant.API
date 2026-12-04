@@ -1,13 +1,38 @@
 using System.Threading.RateLimiting;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Npgsql;
+using Restaurant.Api.Saas;
 using Restaurant.Api.Identity;
 using Restaurant.Modules.Foundation.Application;
 using Restaurant.Modules.Foundation.Infrastructure;
+using Restaurant.Modules.Saas.Application;
+using Restaurant.Modules.Saas.Infrastructure;
 
 var initialization = args.FirstOrDefault() is "--migrate" or "--provision-user";
 var builder = WebApplication.CreateBuilder(initialization ? [] : args);
 builder.Services.AddFoundationIdentity(builder.Configuration, builder.Environment, initialization);
 builder.Services.AddScoped<FoundationService>();
+builder.Services.AddDbContext<SaasDbContext>((provider, options) =>
+    options.UseNpgsql(provider.GetRequiredService<NpgsqlDataSource>(), postgres =>
+        postgres.MigrationsHistoryTable("__saas_migrations_history", "public")));
+builder.Services.TryAddSingleton(TimeProvider.System);
+builder.Services.AddScoped<SaasStore>();
+builder.Services.AddScoped<SaasRegistrationService>();
+builder.Services.AddScoped<SaasTenantService>();
+builder.Services.AddScoped<SaasCommercialService>();
+builder.Services.AddScoped<SaasOperationsService>();
+if (builder.Environment.IsDevelopment() &&
+    builder.Configuration["Foundation:SaasVerificationDirectory"] is { Length: > 0 } verificationDirectory)
+{
+    builder.Services.AddSingleton<ISaasVerificationDelivery>(
+        new DevelopmentSaasVerificationDelivery(verificationDirectory));
+}
+else
+{
+    builder.Services.AddSingleton<ISaasVerificationDelivery, SmtpSaasVerificationDelivery>();
+}
 builder.Services.AddScoped<IFoundationRepository, FoundationRepository>();
 builder.Services.AddSingleton<RuntimeDatabaseGuard>();
 builder.Services.AddControllersWithViews();
@@ -68,7 +93,8 @@ app.Use(async (context, next) =>
     var authenticationRoute = path.StartsWithSegments("/connect") ||
         path.StartsWithSegments("/identity") || path == "/signin-oidc" ||
         path == "/api/v1/session/login";
-    var requiresHttps = authenticationRoute || path.StartsWithSegments("/api/v1/session");
+    var saasRoute = path.StartsWithSegments("/api/v1/saas");
+    var requiresHttps = authenticationRoute || saasRoute || path.StartsWithSegments("/api/v1/session");
     var hasSession = context.Request.Cookies.ContainsKey("__Host-restaurant-session");
     if (requiresHttps && !context.Request.IsHttps)
     {
@@ -87,6 +113,16 @@ app.Use(async (context, next) =>
         return;
     }
 
+    if (saasRoute && (hasSession || path.StartsWithSegments("/api/v1/saas/signup")) &&
+        (!settings.HasDatabase || !await context.RequestServices.GetRequiredService<RuntimeDatabaseGuard>()
+            .IsSaasIsolatedAsync(context.RequestAborted)))
+    {
+        await Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "SaaS management unavailable")
+            .ExecuteAsync(context);
+        return;
+    }
+
     await next(context);
 });
 app.UseAuthentication();
@@ -97,6 +133,9 @@ if (app.Environment.IsDevelopment())
 {
     app.MapGet("/openapi/v1.json", () => Results.File(
         Path.Combine(AppContext.BaseDirectory, "contracts", "foundation-v1.openapi.json"),
+        "application/json"));
+    app.MapGet("/openapi/saas-v1.json", () => Results.File(
+        Path.Combine(AppContext.BaseDirectory, "contracts", "saas-v1.openapi.json"),
         "application/json"));
     if (builder.Configuration["Foundation:UiRoot"] is { Length: > 0 } root)
     {

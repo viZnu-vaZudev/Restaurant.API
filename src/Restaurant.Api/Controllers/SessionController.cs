@@ -7,6 +7,8 @@ using Microsoft.Extensions.Options;
 using Restaurant.Api.Identity;
 using Restaurant.Modules.Foundation.Application;
 using Restaurant.Modules.Foundation.Domain;
+using Restaurant.Modules.Foundation.Infrastructure;
+using Restaurant.Modules.Saas.Application;
 
 namespace Restaurant.Api.Controllers;
 
@@ -16,6 +18,8 @@ namespace Restaurant.Api.Controllers;
 public sealed class SessionController(
     FoundationService foundation,
     FoundationIdentitySettings settings,
+    RuntimeDatabaseGuard databaseGuard,
+    SaasTenantService tenants,
     IAntiforgery antiforgery,
     IOptionsMonitor<OpenIdConnectOptions> oidc,
     ILogger<SessionController> logger) : ControllerBase
@@ -73,9 +77,15 @@ public sealed class SessionController(
             return Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Sign-in required");
         }
 
-        return await foundation.HasAppAccessAsync(User, target, cancellationToken)
-            ? NoContent()
-            : Problem(statusCode: StatusCodes.Status403Forbidden, title: "App access denied");
+        if (await foundation.HasAppAccessAsync(User, target, cancellationToken) ||
+            (target == FoundationApp.Portal &&
+             await databaseGuard.IsSaasIsolatedAsync(cancellationToken) &&
+             await tenants.IsTenantOwner(User, cancellationToken)))
+        {
+            return NoContent();
+        }
+
+        return Problem(statusCode: StatusCodes.Status403Forbidden, title: "App access denied");
     }
 
     [HttpGet("csrf")]

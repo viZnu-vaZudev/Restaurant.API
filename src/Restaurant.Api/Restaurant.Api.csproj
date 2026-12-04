@@ -7,9 +7,11 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Modules/Restaurant.Modules.Foundation/Restaurant.Modules.Foundation.csproj" />
+    <ProjectReference Include="../Modules/Restaurant.Modules.Saas/Restaurant.Modules.Saas.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.15" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.7" PrivateAssets="all" />
     <PackageReference Include="OpenIddict.AspNetCore" Version="7.10.0" />
+    <Content Include="../../contracts/saas-v1.openapi.json" Link="contracts/saas-v1.openapi.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../contracts/foundation-v1.openapi.json" Link="contracts/foundation-v1.openapi.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
