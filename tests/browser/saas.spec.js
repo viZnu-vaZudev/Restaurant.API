@@ -1,20 +1,8 @@
-import { readFile, readdir } from 'node:fs/promises';
-import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { authenticatorCode, checkAccessibility, submitPassword } from './fixture.js';
+import { authenticatorCode, checkAccessibility, submitPassword, verificationCode } from './fixture.js';
 
 const ownerEmail = 'owner@saas.example.test';
 const adminEmail = 'admin@foundation.example.test';
-
-async function verificationCode(email) {
-  const directory = process.env.FOUNDATION_SAAS_BROWSER_MAIL;
-  for (const file of await readdir(directory)) {
-    if (!file.endsWith('.json')) continue;
-    const message = JSON.parse(await readFile(join(directory, file), 'utf8'));
-    if (message.email === email && message.purpose === 'signup') return message.token;
-  }
-  return undefined;
-}
 
 test('An owner verifies their address and resumes saved onboarding', async ({ page }, info) => {
   await page.goto('/portal/');

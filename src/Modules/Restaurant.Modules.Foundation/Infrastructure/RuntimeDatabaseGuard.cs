@@ -11,6 +11,9 @@ public sealed class RuntimeDatabaseGuard(NpgsqlDataSource dataSource, ILogger<Ru
     public Task<bool> IsSaasIsolatedAsync(CancellationToken cancellationToken) =>
         CheckAsync("SELECT saas.runtime_is_isolated()", cancellationToken);
 
+    public Task<bool> IsRestaurantIsolatedAsync(CancellationToken cancellationToken) =>
+        CheckAsync("SELECT restaurant.runtime_is_isolated()", cancellationToken);
+
     private async Task<bool> CheckAsync(string sql, CancellationToken cancellationToken)
     {
         try

@@ -13,3 +13,13 @@ Run `database/tests/run-rls.sh` against a disposable migrated database. Set the 
 Set `FOUNDATION_TEST_RUNTIME_CONNECTION` to the runtime connection string for that test database and run `dotnet run --project tests/Restaurant.Foundation.Database.Tests --configuration Release` from the API checkout. The probe authenticates directly as runtime and verifies that the same physical pooled connection clears scope after commit and rollback.
 
 The down migration drops the Foundation tables and schema. Take a backup before rolling back a database with retained data. The migration removes only its own objects and fails if later objects still depend on them.
+
+## Restaurant Management
+
+The SaaS EF context applies migration `20261204000000_RestaurantManagement` after Foundation and SaaS. Existing restaurant and branch names remain in the canonical Foundation records. A profile without saved settings reads with version zero. Legacy SaaS name changes increment the same profile version, which prevents an older Portal edit from overwriting a newer name.
+
+Restaurant operations use the same transaction-local authenticated actor and tenant scope as SaaS. Branch profile reads and writes also require the matching branch scope. Runtime has scoped read access and uses checked functions for profile, role, invitation, and assignment changes. Those functions record actors in SaaS audit events. Invitation redemption checks the confirmed recipient identity, and protected branch operations read current assignments and role permissions.
+
+Run `psql -X -v ON_ERROR_STOP=1 -f database/tests/verify-restaurant.sql` as a test administrator against a disposable migrated PostgreSQL 17 database. It creates synthetic tenants, branches, and users, switches to the restricted runtime role, and rolls back its data. After both clean and upgrade migrations, connect separately as the runtime login and check that `SELECT restaurant.runtime_is_isolated()` returns true.
+
+Back up the database before rolling back this migration. Downgrading removes Module 03 profile details, roles, staff assignments, and invitations. Canonical tenant and branch names, Identity accounts, SaaS onboarding completions, and audit history remain in their original schemas.

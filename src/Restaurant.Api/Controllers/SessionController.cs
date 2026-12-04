@@ -9,6 +9,7 @@ using Restaurant.Modules.Foundation.Application;
 using Restaurant.Modules.Foundation.Domain;
 using Restaurant.Modules.Foundation.Infrastructure;
 using Restaurant.Modules.Saas.Application;
+using Restaurant.Modules.Saas.RestaurantManagement;
 
 namespace Restaurant.Api.Controllers;
 
@@ -20,6 +21,7 @@ public sealed class SessionController(
     FoundationIdentitySettings settings,
     RuntimeDatabaseGuard databaseGuard,
     SaasTenantService tenants,
+    RestaurantProfileService restaurants,
     IAntiforgery antiforgery,
     IOptionsMonitor<OpenIdConnectOptions> oidc,
     ILogger<SessionController> logger) : ControllerBase
@@ -79,8 +81,10 @@ public sealed class SessionController(
 
         if (await foundation.HasAppAccessAsync(User, target, cancellationToken) ||
             (target == FoundationApp.Portal &&
-             await databaseGuard.IsSaasIsolatedAsync(cancellationToken) &&
-             await tenants.IsTenantOwner(User, cancellationToken)))
+             ((await databaseGuard.IsSaasIsolatedAsync(cancellationToken) &&
+               await tenants.IsTenantOwner(User, cancellationToken)) ||
+              (await databaseGuard.IsRestaurantIsolatedAsync(cancellationToken) &&
+               await restaurants.HasPortalAccess(User, cancellationToken)))))
         {
             return NoContent();
         }
