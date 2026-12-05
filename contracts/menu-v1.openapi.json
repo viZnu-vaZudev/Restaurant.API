@@ -1748,7 +1748,7 @@
                 "menu.branches.write"
               ]
             },
-            "maxItems": 2,
+            "maxItems": 4,
             "uniqueItems": true
           },
           "version": {
@@ -1795,7 +1795,7 @@
                 "menu.branches.write"
               ]
             },
-            "maxItems": 2,
+            "maxItems": 4,
             "uniqueItems": true
           }
         }
@@ -1824,7 +1824,7 @@
                 "menu.branches.write"
               ]
             },
-            "maxItems": 2,
+            "maxItems": 4,
             "uniqueItems": true
           },
           "version": {
