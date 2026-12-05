@@ -25,6 +25,8 @@ Use the same field names in native messages and durable records. The sender supp
 | Blockers or questions for the BA | |
 | Result commit SHA | |
 | Evidence links and check outcomes | |
+| Checkpoint and next action | |
+| Actual token consumption, when available | |
 | Next responsible role | |
 
 A blocked recipient identifies the missing input and does not exceed scope. QA and review handoffs identify the exact inspected commit, command or review method, and outcome. Keep credentials and sensitive output out of handoffs.
