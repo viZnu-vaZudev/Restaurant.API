@@ -28,6 +28,8 @@ Select the role from the requested responsibility, not the repository alone:
 | Independent acceptance verification | qa |
 | Independent diff and risk review | code-reviewer |
 
+Delegate only for a distinct specialist contribution or a required independent gate. Keep one concise checkpoint in the existing handoff record and resume from it. Pass the needed inputs rather than the full conversation or project history.
+
 Read the selected role's `.codex/agents/<role>.toml` and `.agents/skills/<role>/SKILL.md` in the canonical API checkout. Pass the reviewed developer instructions, skill path and applicable procedure, and bounded handoff to a native generic subagent. Ask it to confirm the role, consult the skill, and report checks and evidence. Stop if either role file is missing or the task's scope cannot be verified.
 
 Record the selected role and rationale, delegation mode, role sources, task identifier, inspected SHA or inputs, and actual results or blockers in the handoff. Label this mode **native generic subagent with explicit role instructions**. Retain the named profiles for a future runtime that supports selecting them.
