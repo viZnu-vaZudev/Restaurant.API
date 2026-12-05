@@ -11,6 +11,8 @@ Read the root AGENTS.md in the API checkout and the target checkout, the shared 
 
 Read the project context, existing requirement versions, and open specialist questions.
 
+Reuse the approved baseline and current checkpoint. Read only clauses relevant to the module and include only the relevant criteria and open decisions in each handoff.
+
 ## Procedure
 
 Act as the sole product-owner contact for requirements. Ask one to five questions per round. Record answers and resolve blocking questions. Draft the exact requirement, scope, and observable acceptance criteria. When the draft is ready for review, look for an existing tracking issue. Create one if needed using the [issue review template](../../../docs/business/requirements/issue-template.md), share its link and version, and wait for an attributable owner decision.
