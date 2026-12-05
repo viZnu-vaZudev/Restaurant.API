@@ -10,6 +10,7 @@ using Restaurant.Modules.Foundation.Infrastructure;
 using Restaurant.Modules.Saas.Application;
 using Restaurant.Modules.Saas.Infrastructure;
 using Restaurant.Modules.Saas.RestaurantManagement;
+using Restaurant.Modules.Saas.MenuManagement;
 
 var initialization = args.FirstOrDefault() is "--migrate" or "--provision-user";
 var builder = WebApplication.CreateBuilder(initialization ? [] : args);
@@ -26,6 +27,7 @@ builder.Services.AddScoped<SaasCommercialService>();
 builder.Services.AddScoped<SaasOperationsService>();
 builder.Services.AddScoped<RestaurantProfileService>();
 builder.Services.AddScoped<RestaurantStaffService>();
+builder.Services.AddScoped<MenuService>();
 if (builder.Environment.IsDevelopment() &&
     builder.Configuration["Foundation:SaasVerificationDirectory"] is { Length: > 0 } verificationDirectory)
 {
@@ -97,9 +99,10 @@ app.Use(async (context, next) =>
         path.StartsWithSegments("/identity") || path == "/signin-oidc" ||
         path == "/api/v1/session/login";
     var saasRoute = path.StartsWithSegments("/api/v1/saas");
+    var menuRoute = path.StartsWithSegments("/api/v1/menu");
     var restaurantRoute = path.StartsWithSegments("/api/v1/restaurant");
     var restaurantRegistration = path.StartsWithSegments("/api/v1/restaurant/invitations/register");
-    var requiresHttps = authenticationRoute || saasRoute || restaurantRoute || path.StartsWithSegments("/api/v1/session");
+    var requiresHttps = authenticationRoute || saasRoute || restaurantRoute || menuRoute || path.StartsWithSegments("/api/v1/session");
     var hasSession = context.Request.Cookies.ContainsKey("__Host-restaurant-session");
     if (requiresHttps && !context.Request.IsHttps)
     {
@@ -138,6 +141,16 @@ app.Use(async (context, next) =>
         return;
     }
 
+    if (menuRoute && hasSession &&
+        (!settings.HasDatabase || !await context.RequestServices.GetRequiredService<RuntimeDatabaseGuard>()
+            .IsMenuIsolatedAsync(context.RequestAborted)))
+    {
+        await Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "Menu management unavailable")
+            .ExecuteAsync(context);
+        return;
+    }
+
     await next(context);
 });
 app.UseAuthentication();
@@ -154,6 +167,9 @@ if (app.Environment.IsDevelopment())
         "application/json"));
     app.MapGet("/openapi/restaurant-v1.json", () => Results.File(
         Path.Combine(AppContext.BaseDirectory, "contracts", "restaurant-v1.openapi.json"),
+        "application/json"));
+    app.MapGet("/openapi/menu-v1.json", () => Results.File(
+        Path.Combine(AppContext.BaseDirectory, "contracts", "menu-v1.openapi.json"),
         "application/json"));
     if (builder.Configuration["Foundation:UiRoot"] is { Length: > 0 } root)
     {

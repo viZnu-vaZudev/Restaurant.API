@@ -28,39 +28,62 @@ public sealed class RestaurantStaffService(
         FROM restaurant.invitations WHERE tenant_id = @tenantId AND accepted_at IS NULL AND revoked_at IS NULL
         """;
 
-    public Task<ItemList<RestaurantRole>> ListRoles(ClaimsPrincipal user, Guid tenantId, CancellationToken ct) =>
-        RunOwner(user, tenantId, async data => new ItemList<RestaurantRole>(
-            await data.Read<RestaurantRole>(RoleSelect + " ORDER BY name, id", new { tenantId })), ct);
+    public Task<ItemList<RestaurantRole>> ListRoles(ClaimsPrincipal user, Guid tenantId, CancellationToken ct,
+        bool includeMenuPermissions = false) =>
+        RunOwner(user, tenantId, async data =>
+        {
+            var roles = await data.Read<RestaurantRole>(RoleSelect + " ORDER BY name, id", new { tenantId });
+            return new ItemList<RestaurantRole>(roles.Select(role => FilterRole(role, includeMenuPermissions)));
+        }, ct);
 
     public Task<RestaurantRole> CreateRole(ClaimsPrincipal user, Guid tenantId, CreateRestaurantRoleInput input,
-        CancellationToken ct) =>
-        SaveRole(user, tenantId, Guid.CreateVersion7(), input.Name, input.Permissions, 0, ct);
+        CancellationToken ct, bool includeMenuPermissions = false) =>
+        SaveRole(user, tenantId, Guid.CreateVersion7(), input.Name, input.Permissions, 0, ct, includeMenuPermissions);
 
     public Task<RestaurantRole> UpdateRole(ClaimsPrincipal user, Guid tenantId, Guid roleId, UpdateRestaurantRoleInput input,
-        CancellationToken ct)
+        CancellationToken ct, bool includeMenuPermissions = false)
     {
         if (input.Version is null or <= 0)
         {
             throw new SaasProblem(400, "Role version is invalid", "Reload the role and submit its current version.");
         }
 
-        return SaveRole(user, tenantId, roleId, input.Name, input.Permissions, input.Version, ct);
+        return SaveRole(user, tenantId, roleId, input.Name, input.Permissions, input.Version.Value, ct, includeMenuPermissions);
     }
 
     private Task<RestaurantRole> SaveRole(ClaimsPrincipal user, Guid tenantId, Guid roleId, string name,
-        string[] permissions, long? version, CancellationToken ct) =>
+        string[] permissions, long version, CancellationToken ct, bool includeMenuPermissions) =>
         RunOwner(user, tenantId, async data =>
         {
-            await data.Execute("SELECT restaurant.save_role(@tenantId, @roleId, @name, @permissions, @version)", new
+            var roleName = RestaurantValidation.RequiredText(name, 128, "Role name");
+            var grants = RestaurantValidation.RolePermissions(permissions, includeMenuPermissions);
+            if (!includeMenuPermissions && version > 0)
             {
-                tenantId,
-                roleId,
-                name = RestaurantValidation.RequiredText(name, 128, "Role name"),
-                permissions = RestaurantValidation.RolePermissions(permissions),
-                version = RestaurantValidation.Version(version)
-            });
-            return await data.Require<RestaurantRole>(RoleSelect + " AND id = @roleId", new { tenantId, roleId });
+                // The write checks the same version, so a concurrent permission change cannot be overwritten.
+                var stored = await data.Scalar<string[]>("""
+                    SELECT permissions FROM restaurant.roles
+                    WHERE tenant_id = @tenantId AND id = @roleId AND version = @version
+                    """, new { tenantId, roleId, version });
+                if (stored is null)
+                {
+                    throw new SaasProblem(409, "The record changed or already exists",
+                        "Reload the latest record before retrying.");
+                }
+
+                grants = [.. grants, .. stored.Where(RestaurantValidation.IsMenuPermission)];
+            }
+
+            await data.Execute("SELECT restaurant.save_role(@tenantId, @roleId, @roleName, @grants, @version)",
+                new { tenantId, roleId, roleName, grants, version });
+            var role = await data.Require<RestaurantRole>(RoleSelect + " AND id = @roleId", new { tenantId, roleId });
+            return FilterRole(role, includeMenuPermissions);
         }, ct);
+
+    private static RestaurantRole FilterRole(RestaurantRole role, bool includeMenuPermissions) =>
+        includeMenuPermissions ? role : role with
+        {
+            Permissions = role.Permissions.Where(permission => !RestaurantValidation.IsMenuPermission(permission)).ToArray()
+        };
 
     public Task<ItemList<RestaurantStaffMember>> ListStaff(ClaimsPrincipal user, Guid tenantId, CancellationToken ct) =>
         RunOwner(user, tenantId, async data => new ItemList<RestaurantStaffMember>(

@@ -10,7 +10,9 @@ internal static class RestaurantValidation
     private static readonly HashSet<string> Permissions = new(StringComparer.Ordinal)
     {
         "restaurant.branches.profile.read",
-        "restaurant.branches.profile.write"
+        "restaurant.branches.profile.write",
+        "menu.branches.read",
+        "menu.branches.write"
     };
 
     internal static string RequiredText(string? value, int maximum, string field) =>
@@ -43,9 +45,13 @@ internal static class RestaurantValidation
         ? version.Value
         : throw Invalid("Version", "Reload the record and submit its current version.");
 
-    internal static string[] RolePermissions(string[] permissions)
+    internal static bool IsMenuPermission(string permission) =>
+        permission is "menu.branches.read" or "menu.branches.write";
+
+    internal static string[] RolePermissions(string[] permissions, bool includeMenuPermissions)
     {
         if (permissions.Length > Permissions.Count || !Permissions.IsSupersetOf(permissions) ||
+            (!includeMenuPermissions && permissions.Any(IsMenuPermission)) ||
             permissions.Distinct(StringComparer.Ordinal).Count() != permissions.Length)
         {
             throw Invalid("Permissions", "Choose valid, distinct permissions for the role.");
