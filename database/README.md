@@ -23,3 +23,11 @@ Restaurant operations use the same transaction-local authenticated actor and ten
 Run `psql -X -v ON_ERROR_STOP=1 -f database/tests/verify-restaurant.sql` as a test administrator against a disposable migrated PostgreSQL 17 database. It creates synthetic tenants, branches, and users, switches to the restricted runtime role, and rolls back its data. After both clean and upgrade migrations, connect separately as the runtime login and check that `SELECT restaurant.runtime_is_isolated()` returns true.
 
 Back up the database before rolling back this migration. Downgrading removes Module 03 profile details, roles, staff assignments, and invitations. Canonical tenant and branch names, Identity accounts, SaaS onboarding completions, and audit history remain in their original schemas.
+
+## Menu Management
+
+The SaaS EF context applies `20261205000000_MenuManagement` after Restaurant Management. It starts with an empty catalog and leaves existing tenant and branch records in place. Branch schedules default to Asia/Kolkata until the branch saves an IANA time zone. Null override fields inherit master values, and clearing all fields preserves the override version for stale-write checks.
+
+Runtime calls checked functions under the existing transaction-local tenant and branch scope. These functions use restaurant ownership and the explicit menu branch read and write permissions. Menu tables enforce RLS and give runtime no direct access. Run `psql -X -v ON_ERROR_STOP=1 -f database/tests/verify-menu.sql` as a test administrator on a disposable PostgreSQL 17 database after migration. Connect separately as the runtime login and check that `SELECT menu.runtime_is_isolated()` returns true.
+
+Back up a populated database before downgrading. This migration's down script removes menu catalog data, overrides, and time zones. Downgrading removes menu permissions from staff roles and retains the other role permissions, shared audit history, and preexisting Restaurant Management records.

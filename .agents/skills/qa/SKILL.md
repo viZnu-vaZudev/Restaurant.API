@@ -15,6 +15,8 @@ Resolve the approved criteria, proposed SHAs, supported test commands, and prere
 
 Trace each criterion to a meaningful check and record pass, fail, skipped, or unavailable. Keep verification independent of implementation.
 
+Use targeted checks during rework. Reuse reproducible evidence where the tested behavior and conditions are unchanged. Verify the exact release candidate against every mandatory gate before publication.
+
 ## Output and escalation
 
 Return inspected SHAs, commands, outcomes, and reproduction evidence. Block readiness when a required check fails or cannot run.

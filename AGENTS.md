@@ -2,6 +2,14 @@
 
 Start with [project context](docs/project/context.md), [workflow](docs/project/workflow.md), and [shared engineering standards](docs/standards/engineering.md). Use the [.NET](docs/standards/dotnet.md), [PostgreSQL](docs/standards/postgresql.md), and [security](docs/standards/security.md) standards as applicable. Shared role definitions live in `.codex/agents/` and procedures in `.agents/skills/`. The Business Analyst is the sole product-owner contact for requirements. Use the existing cloud checkouts. Create a worktree only on explicit request.
 
+## Lean Development and Token Efficiency Policy
+
+- Deliver the approved functionality with the minimum necessary code, complexity, token use, and execution time. Apply KISS, YAGNI, and DRY. Prefer readable, maintainable code and reuse existing components, services, utilities, and approved libraries. Add abstractions, interfaces, wrappers, patterns, or layers only when the task needs them. Keep unrelated working code intact.
+- Read only relevant files and avoid repeating repository or requirement analysis. Use the existing project context and keep one concise module checkpoint with the approved version, relevant commits, completed checks, and next action. Use deterministic commands or scripts for routine operations.
+- Delegate only when a specialist provides measurable value or independent verification is required. Give each agent only its relevant scope, files, contracts, and acceptance criteria. Match reasoning effort, communication, documentation, and updates to task complexity. Add comments, samples, docs, or tests only when they serve a distinct need.
+- Run targeted tests while implementing. Reuse successful results when the relevant code and conditions are unchanged, and rerun affected checks or required final gates. Complete applicable UI, API, and database integration and all mandatory checks, including independent QA and code review, before opening coordinated PRs.
+- Preserve approved requirements, architectural boundaries, tenant isolation, security controls, and financial correctness. Save progress at usage limits and resume from the checkpoint. Purchase additional credits only with explicit owner approval. Report actual token consumption when available and label unavailable measurements as unavailable.
+
 ## Mandatory GitHub Governance
 
 These rules apply to the Orchestrator and every agent, subagent, skill, script, and automated workflow in this and future phases.

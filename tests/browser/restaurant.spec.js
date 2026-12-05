@@ -1,41 +1,11 @@
-import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { checkAccessibility, submitPassword, verificationCode } from './fixture.js';
+import { checkAccessibility, csrf, restaurantOwner } from './fixture.js';
 
 const ownerEmail = 'profiles@restaurant.example.test';
 
-async function csrf(request) {
-  const response = await request.get('/api/v1/session/csrf');
-  expect(response.ok()).toBe(true);
-  return { 'X-CSRF-TOKEN': (await response.json()).requestToken };
-}
-
 test('An owner saves and reopens restaurant and branch profiles', async ({ page }, info) => {
   const request = page.request;
-  const headers = await csrf(request);
-  const signup = await request.post('/api/v1/saas/signup', {
-    headers,
-    data: { name: 'Restaurant profile fixture', email: ownerEmail, requestId: randomUUID() },
-  });
-  expect(signup.status()).toBe(204);
-
-  let token;
-  await expect.poll(async () => {
-    token = await verificationCode(ownerEmail);
-    return Boolean(token);
-  }).toBe(true);
-  const verify = await request.post('/api/v1/saas/signup/verify', {
-    headers,
-    data: { token, displayName: 'Restaurant profile owner', password: process.env.FOUNDATION_BROWSER_PASSWORD },
-  });
-  expect(verify.status()).toBe(204);
-
-  await page.goto('/portal/');
-  await submitPassword(page, ownerEmail);
-  await expect(page.getByRole('heading', { name: 'Restaurant management' })).toBeVisible();
-  const tenants = await request.get('/api/v1/saas/owner/tenants');
-  expect(tenants.ok()).toBe(true);
-  const { id: tenantId } = (await tenants.json()).items[0];
+  const tenantId = await restaurantOwner(page, ownerEmail, 'Restaurant profile fixture');
   const branch = await request.post(`/api/v1/saas/owner/tenants/${tenantId}/branches`, {
     headers: await csrf(request), data: { name: 'Profile test branch' },
   });

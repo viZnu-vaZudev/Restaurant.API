@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
@@ -38,4 +38,40 @@ export async function verificationCode(email, purpose = 'signup') {
     if (message.email === email && message.purpose === purpose) return message.token;
   }
   return undefined;
+}
+
+export async function csrf(request) {
+  const response = await request.get('/api/v1/session/csrf');
+  expect(response.ok()).toBe(true);
+  return { 'X-CSRF-TOKEN': (await response.json()).requestToken };
+}
+
+export async function restaurantOwner(page, email, restaurantName) {
+  const request = page.request;
+  const headers = await csrf(request);
+  const signup = await request.post('/api/v1/saas/signup', {
+    headers,
+    data: { name: restaurantName, email, requestId: randomUUID() },
+  });
+  expect(signup.status()).toBe(204);
+
+  let token;
+  await expect.poll(async () => {
+    token = await verificationCode(email);
+    return Boolean(token);
+  }).toBe(true);
+  const verify = await request.post('/api/v1/saas/signup/verify', {
+    headers,
+    data: { token, displayName: 'Browser fixture owner', password: process.env.FOUNDATION_BROWSER_PASSWORD },
+  });
+  expect(verify.status()).toBe(204);
+
+  await page.goto('/portal/');
+  await submitPassword(page, email);
+  await expect(page.getByRole('region', { name: 'Session' }).getByRole('status'))
+    .toHaveText('Signed in as Browser fixture owner');
+  const tenants = await request.get('/api/v1/saas/owner/tenants');
+  expect(tenants.ok()).toBe(true);
+  const { id: tenantId } = (await tenants.json()).items[0];
+  return tenantId;
 }
