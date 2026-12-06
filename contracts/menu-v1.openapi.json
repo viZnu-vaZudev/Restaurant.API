@@ -1064,6 +1064,85 @@
           }
         }
       }
+    },
+    "/api/v1/menu/tenants/{tenantId}/branches/{branchId}/public-catalog": {
+      "get": {
+        "operationId": "getPublicMenuCatalog",
+        "description": "Anonymous branch catalog; hides archived and scheduled unavailable items. Active branch offers override active master offers. Offer intervals are UTC, start inclusive and end exclusive.",
+        "parameters": [
+          {
+            "name": "tenantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "branchId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResolvedMenuCatalog"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Menu management unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Branch unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
     }
   },
   "components": {
@@ -1203,6 +1282,16 @@
             "format": "int64",
             "minimum": 0,
             "description": "Use zero for creation and the currently stored version for updates."
+          },
+          "offer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MenuOffer"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -1255,6 +1344,16 @@
             "format": "int64",
             "minimum": 0,
             "description": "Use zero for creation and the currently stored version for updates."
+          },
+          "offer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MenuOffer"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -1439,6 +1538,16 @@
             "format": "int64",
             "minimum": 0,
             "description": "Use zero for creation and the currently stored version for updates."
+          },
+          "offer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MenuOffer"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -1484,6 +1593,16 @@
             "format": "int64",
             "minimum": 0,
             "description": "Use zero for creation and the currently stored version for updates."
+          },
+          "offer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MenuOffer"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -1629,7 +1748,10 @@
           "price",
           "preparationMinutes",
           "details",
-          "status"
+          "status",
+          "originalPrice",
+          "discountedPrice",
+          "offer"
         ],
         "properties": {
           "id": {
@@ -1671,6 +1793,24 @@
               "soldOut",
               "scheduledUnavailable"
             ]
+          },
+          "offer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MenuOffer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "originalPrice": {
+            "type": "number",
+            "minimum": 0
+          },
+          "discountedPrice": {
+            "type": "number",
+            "minimum": 0
           }
         }
       },
@@ -1831,6 +1971,39 @@
             "type": "integer",
             "format": "int64",
             "minimum": 1
+          }
+        }
+      },
+      "MenuOffer": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "value",
+          "startsAt",
+          "endsAt"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "fixed",
+              "percentage"
+            ]
+          },
+          "value": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 999999.99,
+            "multipleOf": 0.01
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       }

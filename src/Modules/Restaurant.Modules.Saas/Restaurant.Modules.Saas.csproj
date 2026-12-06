@@ -15,4 +15,8 @@
     <EmbeddedResource Include="../../../database/migrations/004_menu.up.sql" LogicalName="Menu.Up.sql" />
     <EmbeddedResource Include="../../../database/migrations/004_menu.down.sql" LogicalName="Menu.Down.sql" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../../../database/migrations/005_menu_offers.up.sql" LogicalName="MenuOffers.Up.sql" />
+    <EmbeddedResource Include="../../../database/migrations/005_menu_offers.down.sql" LogicalName="MenuOffers.Down.sql" />
+  </ItemGroup>
 </Project>
