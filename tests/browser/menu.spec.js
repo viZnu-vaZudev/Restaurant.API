@@ -35,6 +35,16 @@ test('An owner creates a catalog and applies a branch price override', async ({ 
   const catalog = await page.request.get(`/api/v1/menu/tenants/${tenantId}/branches/${branchId}/catalog`);
   expect(catalog.ok()).toBe(true);
   expect((await catalog.json()).items.find(({ name }) => name === 'Market rice')?.price).toBe(145);
+  const anonymous = await page.context().browser().newContext();
+  try {
+    const guest = await anonymous.newPage();
+    await guest.goto(`/?tenantId=${tenantId}&branchId=${branchId}`);
+    await expect(guest.getByText('Market rice', { exact: true }).first()).toBeVisible();
+    await checkAccessibility(guest);
+    await guest.screenshot({ path: info.outputPath('anonymous-menu.png') });
+  } finally {
+    await anonymous.close();
+  }
   await checkAccessibility(page);
   await page.screenshot({ path: info.outputPath('branch-menu.png') });
 });
