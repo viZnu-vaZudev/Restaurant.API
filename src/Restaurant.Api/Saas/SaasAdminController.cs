@@ -20,6 +20,21 @@ public sealed class SaasAdminController(
         return NoContent();
     }
 
+    [HttpGet("administrators")]
+    public Task<AdministratorPage> Administrators(CancellationToken ct, string? search = null, int page = 1, int pageSize = 20) =>
+        operations.Administrators(User, search, page, pageSize, ct);
+
+    [HttpGet("permissions/catalogue")]
+    public Task<ItemList<PermissionDefinition>> PermissionCatalogue(CancellationToken ct) => operations.PermissionCatalogue(User, ct);
+
+    [HttpGet("administrators/{userId:guid}/permissions")]
+    public Task<AdministratorPermissions> AdministratorPermissions(Guid userId, CancellationToken ct) =>
+        operations.AdministratorPermissions(User, userId, ct);
+
+    [HttpPut("administrators/{userId:guid}/permissions")]
+    public Task<AdministratorPermissions> ReplacePermissions(Guid userId, ReplacePermissionsInput input, CancellationToken ct) =>
+        operations.ReplacePermissions(User, userId, input, ct);
+
     [HttpGet("tenants")]
     public Task<ItemList<Tenant>> Tenants(CancellationToken ct) => tenants.List(User, true, ct);
 

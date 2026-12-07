@@ -14,6 +14,8 @@
     <EmbeddedResource Include="../../../database/migrations/003_restaurant.down.sql" LogicalName="Restaurant.Down.sql" />
     <EmbeddedResource Include="../../../database/migrations/004_menu.up.sql" LogicalName="Menu.Up.sql" />
     <EmbeddedResource Include="../../../database/migrations/004_menu.down.sql" LogicalName="Menu.Down.sql" />
+    <EmbeddedResource Include="../../../database/migrations/005_access_management.up.sql" LogicalName="AccessManagement.Up.sql" />
+    <EmbeddedResource Include="../../../database/migrations/005_access_management.down.sql" LogicalName="AccessManagement.Down.sql" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="../../../database/migrations/005_menu_offers.up.sql" LogicalName="MenuOffers.Up.sql" />
