@@ -29,37 +29,122 @@ public sealed class SaasOperationsService(SaasStore store, SaasTenantService ten
     }
 
     public Task<bool> SetPermission(ClaimsPrincipal user, PermissionInput input, CancellationToken cancellation) =>
-        Admin(user, "saas.admin_permissions.manage", async data =>
+        ManagePermissions(user, async data =>
         {
-            if (!SaasAccess.PermissionNames.Contains(input.Permission))
-            {
-                throw new SaasProblem(400, "Unknown administrator permission");
-            }
-            var targetIsAdmin = await data.Scalar<bool>("""
-                SELECT EXISTS (
-                    SELECT 1 FROM identity.users u
-                    JOIN identity.user_roles ur ON ur.user_id=u.id
-                    JOIN identity.roles role ON role.id=ur.role_id
-                    WHERE u.id=@UserId AND u.is_active AND u.email_confirmed AND role.normalized_name='GLOBALADMIN'
-                )
-                """, new { input.UserId });
-            if (input.Granted && !targetIsAdmin)
-            {
-                throw new SaasProblem(404, "Active administrator not found");
-            }
-
-            var actor = SaasAccess.RequireUser(user);
-            var changed = input.Granted
-                ? await data.Execute("""
-                    INSERT INTO saas.admin_permissions(user_id,permission) VALUES (@UserId,@Permission) ON CONFLICT DO NOTHING
-                    """, input)
-                : await data.Execute("DELETE FROM saas.admin_permissions WHERE user_id=@UserId AND permission=@Permission", input);
-            if (changed > 0)
-            {
-                await data.Audit(actor, null, "permissions.update", input.UserId, new { input.Permission, input.Granted });
-            }
-            return changed > 0;
+            ValidatePermissions([input.Permission]);
+            var current = await ReadPermissions(data, input.UserId, requireActiveAdministrator: input.Granted);
+            var desired = current.Permissions.ToHashSet(StringComparer.Ordinal);
+            if (input.Granted) desired.Add(input.Permission); else desired.Remove(input.Permission);
+            return await WritePermissions(data, SaasAccess.RequireUser(user), input.UserId, current.Permissions, desired);
         }, cancellation);
+
+    public Task<AdministratorPage> Administrators(ClaimsPrincipal user, string? search, int page, int pageSize,
+        CancellationToken cancellation) => Admin(user, ManagePermission, async data =>
+        {
+            if (page < 1 || pageSize is < 1 or > 100 || page > 1000000 || search?.Length > 256)
+                throw new SaasProblem(400, "Invalid administrator search");
+            var parameters = new { search = search?.Trim() ?? "", limit = pageSize, offset = (page - 1) * pageSize };
+            const string filter = """
+                FROM identity.users u WHERE u.is_active AND u.email_confirmed
+                AND EXISTS (SELECT 1 FROM identity.user_roles ur JOIN identity.roles r ON r.id=ur.role_id
+                            WHERE ur.user_id=u.id AND r.normalized_name='GLOBALADMIN')
+                AND (@search='' OR strpos(lower(u.display_name),lower(@search))>0
+                     OR strpos(lower(u.email),lower(@search))>0 OR strpos(u.id::text,lower(@search))>0)
+                """;
+            var total = await data.Scalar<long>("SELECT count(*) " + filter, parameters);
+            var items = await data.Read<Administrator>("SELECT u.id,u.display_name AS DisplayName,u.email " + filter +
+                " ORDER BY lower(u.display_name),u.id LIMIT @limit OFFSET @offset", parameters);
+            return new AdministratorPage(items, page, pageSize, total);
+        }, cancellation);
+
+    public Task<ItemList<PermissionDefinition>> PermissionCatalogue(ClaimsPrincipal user, CancellationToken cancellation) =>
+        Admin(user, ManagePermission, _ => Task.FromResult(new ItemList<PermissionDefinition>(
+            SaasAccess.PermissionNames.Order(StringComparer.Ordinal).Select(name =>
+                new PermissionDefinition(name, name.Split('.')[1])))), cancellation);
+
+    public Task<AdministratorPermissions> AdministratorPermissions(ClaimsPrincipal user, Guid userId,
+        CancellationToken cancellation) => ManagePermissions(user, data => ReadPermissions(data, userId), cancellation);
+
+    public Task<AdministratorPermissions> ReplacePermissions(ClaimsPrincipal user, Guid userId,
+        ReplacePermissionsInput input, CancellationToken cancellation) => ManagePermissions(user, async data =>
+        {
+            ValidatePermissions(input.Permissions);
+            var current = await ReadPermissions(data, userId);
+            if (string.IsNullOrWhiteSpace(input.Version) || input.Version != current.Version)
+                throw new SaasProblem(409, "Administrator permissions changed", "Reload the latest permissions before saving.");
+            await WritePermissions(data, SaasAccess.RequireUser(user), userId, current.Permissions, input.Permissions);
+            return await ReadPermissions(data, userId);
+        }, cancellation);
+
+    private const string ManagePermission = "saas.admin_permissions.manage";
+    private const string ActiveAdministrator = """
+        SELECT EXISTS (SELECT 1 FROM identity.users u
+        JOIN identity.user_roles ur ON ur.user_id=u.id JOIN identity.roles r ON r.id=ur.role_id
+        WHERE u.id=@userId AND u.is_active AND u.email_confirmed AND r.normalized_name='GLOBALADMIN')
+        """;
+
+    private Task<T> ManagePermissions<T>(ClaimsPrincipal user, Func<SaasData, Task<T>> action, CancellationToken cancellation) =>
+        Admin(user, ManagePermission, async data =>
+        {
+            // Both write endpoints serialize globally so concurrent removals cannot remove the last manager.
+            await data.Execute("SELECT pg_advisory_xact_lock(728419, 1)");
+            await data.RequirePermission(ManagePermission);
+            return await action(data);
+        }, cancellation);
+
+    private static void ValidatePermissions(string[]? permissions)
+    {
+        if (permissions is null || permissions.Length > SaasAccess.PermissionNames.Count ||
+            permissions.Any(permission => permission is null || !SaasAccess.PermissionNames.Contains(permission)) ||
+            permissions.Distinct(StringComparer.Ordinal).Count() != permissions.Length)
+            throw new SaasProblem(400, "Unknown or duplicate administrator permissions");
+    }
+
+    private static async Task<AdministratorPermissions> ReadPermissions(SaasData data, Guid userId, bool requireActiveAdministrator = true)
+    {
+        SaasAccess.RequiredId(userId);
+        if (requireActiveAdministrator && !await data.Scalar<bool>(ActiveAdministrator, new { userId }))
+            throw new SaasProblem(404, "Active administrator not found");
+        var permissions = (await data.Read<string>(
+            "SELECT permission FROM saas.admin_permissions WHERE user_id=@userId ORDER BY permission", new { userId })).ToArray();
+        var revision = await data.Scalar<string>("""
+            SELECT string_agg(id::text, ',' ORDER BY id) FROM saas.audit_events
+            WHERE target_id=@userId AND action='permissions.update'
+            """, new { userId });
+        var version = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(string.Join("\n", permissions) + "\n" + revision)));
+        return new AdministratorPermissions(userId, permissions, version);
+    }
+
+    private static async Task<bool> WritePermissions(SaasData data, Guid actor, Guid userId,
+        IEnumerable<string> current, IEnumerable<string> desired)
+    {
+        var grants = desired.Except(current, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        var revocations = current.Except(desired, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        if (revocations.Contains(ManagePermission))
+        {
+            var anotherManager = await data.Scalar<bool>("""
+                SELECT EXISTS (SELECT 1 FROM saas.admin_permissions p JOIN identity.users u ON u.id=p.user_id
+                WHERE p.permission=@permission AND p.user_id<>@userId AND u.is_active AND u.email_confirmed
+                AND u.two_factor_enabled AND (u.lockout_end IS NULL OR u.lockout_end<=statement_timestamp())
+                AND EXISTS (SELECT 1 FROM identity.user_roles ur JOIN identity.roles r ON r.id=ur.role_id
+                            WHERE ur.user_id=u.id AND r.normalized_name='GLOBALADMIN'))
+                """, new { permission = ManagePermission, userId });
+            if (!anotherManager) throw new SaasProblem(409, "The last active permission manager cannot be removed");
+        }
+        // Keep the actor's manage grant until all other writes pass RLS.
+        foreach (var permission in grants)
+        {
+            await data.Execute("INSERT INTO saas.admin_permissions(user_id,permission) VALUES (@userId,@permission)", new { userId, permission });
+            await data.Audit(actor, null, "permissions.update", userId, new { permission, granted = true });
+        }
+        foreach (var permission in revocations.OrderBy(permission => permission == ManagePermission))
+        {
+            await data.Execute("DELETE FROM saas.admin_permissions WHERE user_id=@userId AND permission=@permission", new { userId, permission });
+            await data.Audit(actor, null, "permissions.update", userId, new { permission, granted = false });
+        }
+        return grants.Length + revocations.Length > 0;
+    }
 
     public Task<Platform> Platform(ClaimsPrincipal user, CancellationToken cancellation) =>
         Admin(user, "saas.platform.read", async data =>

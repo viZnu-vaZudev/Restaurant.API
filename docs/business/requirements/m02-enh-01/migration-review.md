@@ -1,6 +1,6 @@
 # M02-ENH-01 migration review
 
-Status: draft for human owner review; not authorized for application yet.
+Status: owner approved migration 005 for disposable test databases only on 7 December 2026 in the Codex conversation. The parent Orchestrator reviewed the actual forward/down SQL against this proposal and confirmed the single-policy add/drop matches. This approval does not authorize application to developer or production databases, deployment, or any other migration. Runtime QA may apply it only to the isolated `access_clean` and `access_upgrade` disposable databases.
 
 The existing permission table has no version column. Existing immutable `permissions.update` audit events provide change history, including transitions to an empty set and changes away from then back to the same permission set. Both permission endpoints use the same transaction advisory lock `(728419,1)` and write events only for actual grants/revocations. The response version hashes sorted permissions and sorted audit IDs; reading an audit subset would produce incorrect versions. UUID ordering alone is not used as a monotonic revision.
 

@@ -54,3 +54,10 @@ public sealed record SignupVerifyInput([Required, StringLength(128)] string Toke
 public sealed record Eligibility(bool MayStartDining);
 public sealed record GeneratedReminders(int CreatedCount);
 public sealed record SupportAccess(Guid TenantId, string Permission, Tenant? Tenant, IEnumerable<Subscription>? Subscriptions);
+
+public sealed record Administrator(Guid Id, string DisplayName, string Email);
+public sealed record AdministratorPage(IEnumerable<Administrator> Items, int Page, int PageSize, long Total);
+public sealed record PermissionDefinition(string Name, string Group);
+public sealed record AdministratorPermissions(Guid UserId, string[] Permissions, string Version);
+public sealed record ReplacePermissionsInput([Required, MaxLength(100)] string[] Permissions,
+    [Required, StringLength(64, MinimumLength = 64)] string Version);
