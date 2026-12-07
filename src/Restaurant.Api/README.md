@@ -54,3 +54,9 @@ Configure `Saas__Smtp__Host` and `Saas__Smtp__From` for owner verification and i
 For disposable browser test fixtures in Development, `Foundation__SaasVerificationDirectory` can point to a private directory created by the fixture. The host then writes verification messages into that directory for the test to read.
 
 Bootstrap permission administration with the database administrator by granting `saas.admin_permissions.manage` in `saas.admin_permissions` to a verified Global Admin account. Sign in with MFA and use the permissions endpoint to grant the specific capabilities operators require. The CI browser fixture seeds only its tested capabilities.
+
+## Menu offers and public browsing
+
+Run `--migrate` to apply the offer extension to an existing menu database. Items and branch overrides accept an optional `offer` with `kind` (`fixed` INR or `percentage`), positive `value`, and ordered UTC `startsAt`/`endsAt` timestamps. Send `null` to clear it. Active branch offers take precedence; inactive branch offers fall back to the master offer. Intervals include the start and exclude the end; prices round to two decimals and stop at zero.
+
+`GET /api/v1/menu/tenants/{tenantId}/branches/{branchId}/public-catalog` requires no sign-in or dining session. It returns visible branch items with original and discounted prices and the active offer. Archived categories/items and scheduled unavailable items are omitted. The authenticated catalog retains its preview option. The contract is available at `/openapi/menu-v1.json` in Development.
