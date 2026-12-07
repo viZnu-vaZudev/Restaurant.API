@@ -66,6 +66,11 @@ public sealed class MenuController(MenuService menus, RestaurantStaffService sta
         return NoContent();
     }
 
+    [HttpGet("branches/{branchId:guid}/public-catalog")]
+    public Task<ResolvedMenuCatalog> PublicCatalog(Guid tenantId, Guid branchId,
+        CancellationToken ct) =>
+        menus.PublicCatalog(tenantId, branchId, ct);
+
     [HttpGet("branches/{branchId:guid}/catalog")]
     public Task<ResolvedMenuCatalog> BranchCatalog(Guid tenantId, Guid branchId,
         [FromQuery] bool includeScheduledUnavailable, CancellationToken ct) =>
