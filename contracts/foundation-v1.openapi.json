@@ -74,7 +74,7 @@
             }
           },
           "400": {
-            "description": "Invalid application",
+            "description": "Invalid application or return URL",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -105,6 +105,16 @@
                 "portal",
                 "globalAdmin"
               ]
+            }
+          },
+          {
+            "name": "returnUrl",
+            "in": "query",
+            "required": false,
+            "description": "Optional local route within the selected application, including query or fragment. Defaults to the application landing route.",
+            "schema": {
+              "type": "string",
+              "maxLength": 4096
             }
           }
         ]

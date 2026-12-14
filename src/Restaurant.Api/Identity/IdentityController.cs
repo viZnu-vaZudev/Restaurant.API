@@ -118,7 +118,7 @@ public sealed class IdentityController(
 
     private ContentResult Page(string title, string action, string returnUrl, bool mfa, bool failure = false)
     {
-        Response.Headers.ContentSecurityPolicy = "default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+        Response.Headers.ContentSecurityPolicy = "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
         var antiforgeryTokens = antiforgery.GetAndStoreTokens(HttpContext);
         var fields = mfa
             ? """
@@ -141,10 +141,12 @@ public sealed class IdentityController(
               <meta charset="utf-8">
               <meta name="viewport" content="width=device-width, initial-scale=1">
               <title>{{title}} | Restaurant</title>
+              <link rel="stylesheet" href="/identity-assets/foundation.css">
             </head>
-            <body>
-            <main>
-              <h1>{{title}}</h1>
+            <body class="identity-page">
+            <main aria-labelledby="identity-title">
+              <p class="ga-eyebrow">EasyMenu administration</p>
+              <h1 id="identity-title">{{title}}</h1>
               {{error}}
               <form action="{{action}}" method="post">
                 <input type="hidden" name="{{WebUtility.HtmlEncode(antiforgeryTokens.FormFieldName)}}" value="{{WebUtility.HtmlEncode(antiforgeryTokens.RequestToken)}}">

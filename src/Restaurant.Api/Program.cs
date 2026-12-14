@@ -25,6 +25,7 @@ builder.Services.AddScoped<SaasRegistrationService>();
 builder.Services.AddScoped<SaasTenantService>();
 builder.Services.AddScoped<SaasCommercialService>();
 builder.Services.AddScoped<SaasOperationsService>();
+builder.Services.AddScoped<SaasAdminQueryService>();
 builder.Services.AddScoped<RestaurantProfileService>();
 builder.Services.AddScoped<RestaurantStaffService>();
 builder.Services.AddScoped<MenuService>();
@@ -156,6 +157,16 @@ app.Use(async (context, next) =>
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
+
+var identityAssets = Path.Combine(AppContext.BaseDirectory, "identity-assets");
+if (Directory.Exists(identityAssets))
+{
+    app.UseStaticFiles(new StaticFileOptions
+    {
+        FileProvider = new PhysicalFileProvider(identityAssets),
+        RequestPath = "/identity-assets"
+    });
+}
 
 if (app.Environment.IsDevelopment())
 {

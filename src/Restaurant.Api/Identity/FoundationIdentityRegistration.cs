@@ -17,6 +17,8 @@ namespace Restaurant.Api.Identity;
 
 public sealed record FoundationIdentitySettings(Uri Issuer, string? BffSecret, bool HasDatabase)
 {
+    public Uri PublicOrigin { get; init; } = Issuer;
+    public Uri CallbackUri => new(PublicOrigin, "/signin-oidc");
     public const string BrowserScheme = "FoundationBff";
     public const string OidcScheme = "FoundationOidc";
     public const string ClientId = "restaurant-foundation-bff";
@@ -46,6 +48,18 @@ public static class FoundationIdentityRegistration
             throw new InvalidOperationException("Foundation Issuer must be an HTTPS origin ending in a slash.");
         }
 
+        var publicOriginValue = section["PublicOrigin"] ?? issuer.AbsoluteUri;
+        if (!Uri.TryCreate(publicOriginValue, UriKind.Absolute, out var publicOrigin) ||
+            publicOrigin.Scheme != Uri.UriSchemeHttps || publicOrigin.AbsolutePath != "/" ||
+            publicOrigin.Query.Length != 0 || publicOrigin.Fragment.Length != 0 || publicOrigin.UserInfo.Length != 0)
+        {
+            throw new InvalidOperationException("Foundation PublicOrigin must be an HTTPS origin ending in a slash.");
+        }
+        if (!string.Equals(publicOrigin.Host, issuer.Host, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("Foundation PublicOrigin and Issuer must use the same host for secure browser sign-out.");
+        }
+
         var clientSecret = section["BffSecret"];
         if ((!environment.IsDevelopment() || initialization) && clientSecret is not { Length: >= 32 })
         {
@@ -57,7 +71,10 @@ public static class FoundationIdentityRegistration
             throw new InvalidOperationException("Foundation BffSecret must be at least 32 characters.");
         }
 
-        var settings = new FoundationIdentitySettings(issuer, clientSecret, !string.IsNullOrWhiteSpace(connectionString));
+        var settings = new FoundationIdentitySettings(issuer, clientSecret, !string.IsNullOrWhiteSpace(connectionString))
+        {
+            PublicOrigin = publicOrigin
+        };
         services.AddSingleton(settings);
         services.AddSingleton(_ => NpgsqlDataSource.Create(settings.HasDatabase ? connectionString! :
             "Host=127.0.0.1;Port=1;Database=unconfigured;Timeout=1;Command Timeout=2"));
@@ -184,7 +201,12 @@ public static class FoundationIdentityRegistration
                 }
                 options.Events.OnRedirectToIdentityProvider = context =>
                 {
-                    context.ProtocolMessage.RedirectUri = new Uri(issuer, "/signin-oidc").AbsoluteUri;
+                    context.ProtocolMessage.RedirectUri = settings.CallbackUri.AbsoluteUri;
+                    return Task.CompletedTask;
+                };
+                options.Events.OnAuthorizationCodeReceived = context =>
+                {
+                    context.TokenEndpointRequest!.RedirectUri = settings.CallbackUri.AbsoluteUri;
                     return Task.CompletedTask;
                 };
                 options.Events.OnTokenValidated = context =>
