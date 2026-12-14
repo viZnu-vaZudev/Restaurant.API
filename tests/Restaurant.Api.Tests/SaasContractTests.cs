@@ -47,14 +47,26 @@ public sealed class SaasContractTests(WebApplicationFactory<Program> factory)
     }
 
     [Theory]
+    [InlineData("/api/v1/saas/admin/dashboard")]
+    [InlineData("/api/v1/saas/admin/tenants/page")]
+    [InlineData("/api/v1/saas/admin/plans/page")]
+    [InlineData("/api/v1/saas/admin/subscriptions/page")]
+    [InlineData("/api/v1/saas/admin/payments/page")]
+    [InlineData("/api/v1/saas/admin/tenants/export")]
+    [InlineData("/api/v1/saas/admin/plans/export")]
+    [InlineData("/api/v1/saas/admin/subscriptions/export")]
+    [InlineData("/api/v1/saas/admin/payments/export")]
+    [InlineData("/api/v1/saas/admin/reports/revenue")]
+    [InlineData("/api/v1/saas/admin/reports/revenue/export")]
     [InlineData("/api/v1/saas/admin/administrators")]
     [InlineData("/api/v1/saas/admin/permissions/catalogue")]
     [InlineData("/api/v1/saas/admin/administrators/11111111-1111-1111-1111-111111111111/permissions")]
-    public async Task Access_management_reads_require_sign_in(string path)
+    public async Task Global_admin_reads_require_sign_in(string path)
     {
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
         {
-            BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false
+            BaseAddress = new Uri("https://localhost"),
+            AllowAutoRedirect = false
         });
         using var response = await client.GetAsync(path);
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);

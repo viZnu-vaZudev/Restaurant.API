@@ -8,8 +8,43 @@ public sealed class SaasAdminController(
     SaasTenantService tenants,
     SaasCommercialService commercial,
     SaasOperationsService operations,
-    SaasRegistrationService registration) : SaasController
+    SaasRegistrationService registration,
+    SaasAdminQueryService queries) : SaasController
 {
+    [HttpGet("dashboard")]
+    public Task<AdminDashboard> Dashboard(CancellationToken ct) => queries.Dashboard(User, ct);
+
+    [HttpGet("tenants/page")]
+    public Task<AdminPage<AdminTenant>> TenantPage([FromQuery] AdminListQuery query, CancellationToken ct) => queries.Tenants(User, query, ct);
+
+    [HttpGet("plans/page")]
+    public Task<AdminPage<Plan>> PlanPage([FromQuery] AdminListQuery query, CancellationToken ct) => queries.Plans(User, query, ct);
+
+    [HttpGet("subscriptions/page")]
+    public Task<AdminPage<Subscription>> SubscriptionPage([FromQuery] AdminListQuery query, CancellationToken ct) => queries.Subscriptions(User, query, ct);
+
+    [HttpGet("payments/page")]
+    public Task<AdminPage<AdminPayment>> PaymentPage([FromQuery] AdminListQuery query, CancellationToken ct) => queries.Payments(User, query, ct);
+
+    [HttpGet("tenants/export")]
+    public Task<AdminPage<AdminTenant>> ExportTenants([FromQuery] AdminListQuery query, CancellationToken ct) => queries.Tenants(User, query, ct, true);
+
+    [HttpGet("plans/export")]
+    public Task<AdminPage<Plan>> ExportPlans([FromQuery] AdminListQuery query, CancellationToken ct) => queries.Plans(User, query, ct, true);
+
+    [HttpGet("subscriptions/export")]
+    public Task<AdminPage<Subscription>> ExportSubscriptions([FromQuery] AdminListQuery query, CancellationToken ct) => queries.Subscriptions(User, query, ct, true);
+
+    [HttpGet("payments/export")]
+    public Task<AdminPage<AdminPayment>> ExportPayments([FromQuery] AdminListQuery query, CancellationToken ct) => queries.Payments(User, query, ct, true);
+
+    [HttpGet("reports/revenue")]
+    public Task<RevenueReport> Revenue(CancellationToken ct, DateTimeOffset? from = null, DateTimeOffset? to = null) => queries.Revenue(User, from, to, ct);
+
+    [HttpGet("reports/revenue/export")]
+    public async Task<IActionResult> ExportRevenue(CancellationToken ct, string format = "pdf", DateTimeOffset? from = null, DateTimeOffset? to = null) =>
+        File(await queries.ExportRevenue(User, from, to, format, ct), format == "csv" ? "text/csv" : "application/pdf", "verified-revenue." + format);
+
     [HttpGet("permissions")]
     public Task<ItemList<string>> Permissions(CancellationToken ct) => operations.Permissions(User, ct);
 

@@ -55,6 +55,10 @@ public sealed class FoundationContractTests(WebApplicationFactory<Program> facto
     [InlineData("/api/v1/session/login?app=https://untrusted.example")]
     [InlineData("/api/v1/session/access?app=unknown")]
     [InlineData("/identity/sign-in?returnUrl=https://untrusted.example")]
+    [InlineData("/identity/sign-in?returnUrl=%2F%2Funtrusted.example")]
+    [InlineData("/identity/mfa?returnUrl=https://untrusted.example")]
+    [InlineData("/api/v1/session/login?app=globalAdmin&returnUrl=%2Fportal%2F")]
+    [InlineData("/api/v1/session/login?app=globalAdmin&returnUrl=%2F%2Funtrusted.example")]
     public async Task Invalid_app_or_return_url_is_rejected_without_redirect(string route)
     {
         using var client = CreateClient();
@@ -97,6 +101,23 @@ public sealed class FoundationContractTests(WebApplicationFactory<Program> facto
         request.Headers.Add("X-CSRF-TOKEN", token);
         using var response = await client.SendAsync(request);
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        var clearedCookies = response.Headers.GetValues("Set-Cookie").ToArray();
+        Assert.Contains(clearedCookies, value => value.StartsWith("__Host-restaurant-session=;", StringComparison.Ordinal));
+        Assert.Contains(clearedCookies, value => value.StartsWith("__Host-restaurant-identity=;", StringComparison.Ordinal));
+        Assert.Contains(clearedCookies, value => value.StartsWith("__Host-restaurant-mfa-challenge=;", StringComparison.Ordinal));
+        using var session = await client.GetAsync("/api/v1/session");
+        Assert.False((await session.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("authenticated").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Callback_without_protected_state_cannot_create_a_session()
+    {
+        using var client = CreateClient();
+        using var callback = await client.GetAsync("/signin-oidc?code=untrusted&state=untrusted");
+        Assert.Equal(HttpStatusCode.BadRequest, callback.StatusCode);
+        Assert.Null(callback.Headers.Location);
+        using var session = await client.GetAsync("/api/v1/session");
+        Assert.False((await session.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("authenticated").GetBoolean());
     }
 
     [Theory]

@@ -43,7 +43,7 @@ public static class FoundationSetup
             ClientType = ClientTypes.Confidential,
             ConsentType = ConsentTypes.Implicit,
             DisplayName = "Restaurant Foundation browser backend",
-            RedirectUris = { new Uri(settings.Issuer, "/signin-oidc") },
+            RedirectUris = { settings.CallbackUri },
             Permissions =
             {
                 Permissions.Endpoints.Authorization,

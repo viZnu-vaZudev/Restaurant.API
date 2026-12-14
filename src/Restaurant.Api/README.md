@@ -13,13 +13,15 @@ dotnet test Restaurant.slnx
 
 On a disposable PostgreSQL 17 database, apply `database/bootstrap-roles.sql` as the cluster administrator and provision a database owner for migrations. Create a separate non-superuser, NOBYPASSRLS runtime login that inherits `restaurant_runtime`. The runtime login needs database CONNECT and must have no CREATE rights in the application database or schemas. See [database setup](../../database/README.md).
 
-Supply credentials through the environment or an approved secret provider. Set `ASPNETCORE_ENVIRONMENT=Development`, `ConnectionStrings__FoundationMigration`, and `Foundation__BffSecret` (a random secret of at least 32 characters). The Development issuer defaults to `https://localhost:7044/`. Set `Foundation__Issuer` to the same absolute HTTPS origin as the browser and server backchannel when using another hostname or port.
+Supply credentials through the environment or an approved secret provider. Set `ASPNETCORE_ENVIRONMENT=Development`, `ConnectionStrings__FoundationMigration`, and `Foundation__BffSecret` (a random secret of at least 32 characters). The Development issuer defaults to `https://localhost:7044/`. Set `Foundation__Issuer` to the API's absolute HTTPS origin when using another hostname or port.
+
+For an Angular HTTPS development server, set `Foundation__PublicOrigin=https://localhost:4200/` in both the registration and runtime environments. This optional HTTPS origin defaults to `Foundation__Issuer`, preserving the same-origin production setup. Both origins must have the same hostname so host cookies can be revoked during logout; different ports are supported. Origins cannot contain credentials, paths, queries or fragments. The UI server must proxy `/api` and `/signin-oidc` to the configured API with certificate verification enabled. The issuer remains the API origin: password and MFA pages and server backchannel requests use that issuer. Neither forwarded headers nor request-provided origins select the callback or landing origin.
 
 ```sh
 dotnet run --project src/Restaurant.Api -- --migrate
 ```
 
-The migration creates the Identity, audit and tenant schemas and registers the confidential PKCE client. It is safe to rerun with the same configuration. Use the same BFF secret at runtime. A change to the secret must be coordinated with migration/client registration.
+The migration creates the Identity, audit and tenant schemas and registers the confidential PKCE client. It is safe to rerun with the same configuration. Use the same BFF secret and public origin at runtime. A change to the secret or public origin must be coordinated with migration/client registration: rerun `--migrate` to replace the client's registered callback with `<PublicOrigin>/signin-oidc` before signing in. Existing browser sessions retain their normal lifetime.
 
 For synthetic sign-in fixtures, set `Foundation__Provision__Email`, `Foundation__Provision__DisplayName`, and `Foundation__Provision__Password` in the migration environment. Use an independent, synthetic password that passes the Identity policy. For a Global Admin fixture set `Foundation__Provision__GlobalAdmin=true` and supply an authenticator key via `Foundation__Provision__AuthenticatorKey` (32 uppercase base32 characters). Other fixtures can opt into MFA by supplying the key without the Global Admin flag.
 
@@ -42,6 +44,8 @@ The public readiness endpoint is `/api/v1/foundation/status`. It reports 503 whe
 ## Authentication defaults
 
 Identity and session endpoints require HTTPS. Identity accepts verified-email accounts and applies five-attempt lockout. Secure HttpOnly cookies reference encrypted PostgreSQL tickets for both the identity provider and the browser backend sessions. OIDC tokens stay in the browser backend's server-side ticket. The antiforgery token comes from `GET /api/v1/session/csrf`. Logout validates `X-CSRF-TOKEN`, revokes both server-side session tickets, and clears both cookies. An administrator's role removal, disabling MFA, an account lockout or disablement, and a changed Identity security stamp invalidate the applicable active session.
+
+`GET /api/v1/session/login?app=globalAdmin` returns to `/global-admin/` at the configured public origin after password and MFA verification. The optional `returnUrl` preserves a local route and its query or fragment within the selected app (`/global-admin` or `/portal`). External URLs, other app routes, encoded path characters, backslashes, control characters and dot segments are rejected with HTTP 400. The issuer's own password/MFA return URL remains restricted to its local `/connect/authorize` endpoint.
 
 Development OpenIddict signing keys are ephemeral. Outside Development, configuration requires an explicit HTTPS issuer, separate OpenIddict signing and encryption certificates, and a persistent Data Protection key directory protected by a certificate. Certificate settings are `Foundation__SigningCertificatePath`, `Foundation__EncryptionCertificatePath`, and `Foundation__DataProtectionCertificatePath` with corresponding `CertificatePassword` values, plus `Foundation__DataProtectionPath`. Set `AllowedHosts` to the expected application hosts. Session lifetime, deployment topology, identity onboarding and operator credential lifecycle remain subject to the approved architecture's later modules and production design.
 

@@ -9,6 +9,7 @@ on:
       - 'feature/module-04-menu-management'
       - 'feature/m02-enh-01-access-management'
       - 'feature/module-04-offers-public-menu'
+      - 'feature/global-admin-integrated'
       - 'main'
   pull_request:
     branches:
@@ -72,19 +73,48 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
-      - uses: actions/checkout@v4
-        if: github.repository == 'vvvazudev-dev/Restaurant.API' && (github.ref == 'refs/heads/feature/module-01-foundation' || github.ref == 'refs/heads/feature/module-02-saas-management' || github.ref == 'refs/heads/feature/module-03-restaurant-management' || github.ref == 'refs/heads/feature/module-04-menu-management' || github.ref == 'refs/heads/feature/m02-enh-01-access-management' || github.ref == 'refs/heads/feature/module-04-offers-public-menu')
+      - name: Select the trusted paired UI source
+        id: ui-source
+        env:
+          API_REPOSITORY: ${{ github.repository }}
+          API_REF: ${{ github.ref }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          set -euo pipefail
+          repository=viZnu-vaZudev/Restaurant.UI
+          ref=main
+          candidate=false
+          if [[ "$API_REPOSITORY" == vvvazudev-dev/Restaurant.API ]]; then
+            case "$API_REF" in
+              refs/heads/feature/module-01-foundation|refs/heads/feature/module-02-saas-management|refs/heads/feature/module-03-restaurant-management|refs/heads/feature/module-04-menu-management|refs/heads/feature/m02-enh-01-access-management|refs/heads/feature/module-04-offers-public-menu|refs/heads/feature/global-admin-integrated)
+                repository=vvvazudev-dev/Restaurant.UI
+                ref="${API_REF#refs/heads/}"
+                candidate=true ;;
+            esac
+          fi
+          if [[ "$EVENT_NAME" == pull_request && "$PR_HEAD_REPOSITORY" == vvvazudev-dev/Restaurant.API && "$PR_HEAD_REF" == feature/global-admin-integrated ]]; then
+            repository=vvvazudev-dev/Restaurant.UI
+            ref=feature/global-admin-integrated
+            candidate=true
+          fi
+          echo "repository=$repository" >> "$GITHUB_OUTPUT"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "candidate=$candidate" >> "$GITHUB_OUTPUT"
+      - name: Check out the UI stylesheet source
+        uses: actions/checkout@v4
         with:
-          repository: vvvazudev-dev/Restaurant.UI
-          ref: ${{ github.ref_name }}
+          repository: ${{ steps.ui-source.outputs.repository }}
+          ref: ${{ steps.ui-source.outputs.ref }}
           path: paired-ui
           persist-credentials: false
       - uses: actions/setup-node@v4
-        if: github.repository == 'vvvazudev-dev/Restaurant.API' && (github.ref == 'refs/heads/feature/module-01-foundation' || github.ref == 'refs/heads/feature/module-02-saas-management' || github.ref == 'refs/heads/feature/module-03-restaurant-management' || github.ref == 'refs/heads/feature/module-04-menu-management' || github.ref == 'refs/heads/feature/m02-enh-01-access-management' || github.ref == 'refs/heads/feature/module-04-offers-public-menu')
+        if: steps.ui-source.outputs.candidate == 'true'
         with:
           node-version: '24'
       - name: Build the paired UI candidate and install browser test dependencies
-        if: github.repository == 'vvvazudev-dev/Restaurant.API' && (github.ref == 'refs/heads/feature/module-01-foundation' || github.ref == 'refs/heads/feature/module-02-saas-management' || github.ref == 'refs/heads/feature/module-03-restaurant-management' || github.ref == 'refs/heads/feature/module-04-menu-management' || github.ref == 'refs/heads/feature/m02-enh-01-access-management' || github.ref == 'refs/heads/feature/module-04-offers-public-menu')
+        if: steps.ui-source.outputs.candidate == 'true'
         run: |
           set -euo pipefail
           ui_root="$RUNNER_TEMP/foundation-ui"
@@ -155,6 +185,18 @@ jobs:
               Foundation__Provision__GlobalAdmin=true \
               Foundation__Provision__AuthenticatorKey="$FOUNDATION_BROWSER_TOTP" \
               dotnet run --project src/Restaurant.Api --configuration Release --no-build -- --provision-user
+            # Separate actors preserve the existing least-privilege access regression fixture.
+            export GLOBAL_ADMIN_BROWSER_EMAIL=workspace@foundation.example.test
+            export GLOBAL_ADMIN_SUPPORT_EMAIL=support@foundation.example.test
+            export FOUNDATION_SUPPORT_PASSWORD="$FOUNDATION_BROWSER_PASSWORD"
+            export FOUNDATION_SUPPORT_TOTP="$FOUNDATION_BROWSER_TOTP"
+            for email in "$GLOBAL_ADMIN_BROWSER_EMAIL" "$GLOBAL_ADMIN_SUPPORT_EMAIL"; do
+              Foundation__Provision__Email="$email" \
+                Foundation__Provision__DisplayName='Workspace QA administrator' \
+                Foundation__Provision__GlobalAdmin=true \
+                Foundation__Provision__AuthenticatorKey="$FOUNDATION_BROWSER_TOTP" \
+                dotnet run --project src/Restaurant.Api --configuration Release --no-build -- --provision-user
+            done
             unset Foundation__Provision__Password
             if [[ -f contracts/saas-v1.openapi.json ]]; then
               export FOUNDATION_SAAS_BROWSER_MAIL="$RUNNER_TEMP/saas-verification"
@@ -166,6 +208,17 @@ jobs:
           FROM identity.users AS identity_user
           CROSS JOIN (VALUES ('saas.plans.read'), ('saas.plans.write'), ('saas.admin_permissions.manage')) AS grant_name(permission)
           WHERE identity_user.email = 'admin@foundation.example.test';
+          INSERT INTO saas.admin_permissions (user_id, permission)
+          SELECT identity_user.id, grant_name.permission FROM identity.users AS identity_user
+          CROSS JOIN (VALUES
+            ('saas.tenants.read'), ('saas.tenants.write'), ('saas.plans.read'), ('saas.plans.write'),
+            ('saas.subscriptions.read'), ('saas.subscriptions.write'), ('saas.payments.verify'),
+            ('saas.settings.read'), ('saas.settings.write'), ('saas.support.read'), ('saas.support.write'),
+            ('saas.support.access'), ('saas.announcements.read'), ('saas.announcements.write'),
+            ('saas.platform.read'), ('saas.audit.read'), ('saas.admin_permissions.manage')) AS grant_name(permission)
+          WHERE identity_user.email = 'workspace@foundation.example.test';
+          INSERT INTO saas.admin_permissions (user_id, permission)
+          SELECT id, 'saas.support.access' FROM identity.users WHERE email = 'support@foundation.example.test';
           SQL
             fi
             PGPASSWORD=foundation-ephemeral-ci psql -X -h localhost -U postgres -d restaurant_ci -v ON_ERROR_STOP=1 <<'SQL'
@@ -272,10 +325,11 @@ jobs:
             certutil -A -d "sql:$nss_path" -n restaurant-foundation-test -t 'C,,' \
               -i "$RUNNER_TEMP/foundation-ca.crt"
             trap 'kill "$api_pid" "$crl_pid" 2>/dev/null || true; certutil -D -d "sql:$nss_path" -n restaurant-foundation-test' EXIT
-            NODE_EXTRA_CA_CERTS="$RUNNER_TEMP/foundation-ca.crt" npm --prefix tests/browser test
+            GLOBAL_ADMIN_BROWSER_EMAIL=admin@foundation.example.test NODE_EXTRA_CA_CERTS="$RUNNER_TEMP/foundation-ca.crt" npm --prefix tests/browser test -- --grep-invert 'Global Admin uses real HTTPS|Global Admin enforces explicit navigation'
+            NODE_EXTRA_CA_CERTS="$RUNNER_TEMP/foundation-ca.crt" npm --prefix tests/browser test -- global-admin.spec.js
           fi
       - uses: actions/upload-artifact@v4
-        if: success() && github.repository == 'vvvazudev-dev/Restaurant.API' && (github.ref == 'refs/heads/feature/module-01-foundation' || github.ref == 'refs/heads/feature/module-02-saas-management' || github.ref == 'refs/heads/feature/module-03-restaurant-management' || github.ref == 'refs/heads/feature/module-04-menu-management' || github.ref == 'refs/heads/feature/m02-enh-01-access-management' || github.ref == 'refs/heads/feature/module-04-offers-public-menu')
+        if: success() && steps.ui-source.outputs.candidate == 'true'
         with:
           name: foundation-browser-screenshots
           path: tests/browser/test-results/**/*.png
