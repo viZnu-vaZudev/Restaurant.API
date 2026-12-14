@@ -1,7 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { authenticatorCode, checkAccessibility, submitPassword, verificationCode } from './fixture.js';
 
-const ownerEmail = 'owner@saas.example.test';
+const ownerEmail = `owner-${randomUUID()}@saas.example.test`;
 const adminEmail = process.env.GLOBAL_ADMIN_BROWSER_EMAIL ?? 'admin@foundation.example.test';
 
 test('An owner verifies their address and resumes saved onboarding', async ({ page }, info) => {
