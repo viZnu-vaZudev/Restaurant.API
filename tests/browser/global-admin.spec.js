@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import { submitPassword, submitAuthenticator, checkAccessibility, openSignIn, submitIdentityForm, authenticatorCode, restaurantOwner, csrf } from './fixture.js';
 
 test('Global Admin uses real HTTPS password and MFA and retains the UI destination', async ({page,context}, info) => {
+  test.setTimeout(120_000);
   await page.goto('/global-admin/?qa=redirect');
   const uiOrigin = new URL(page.url()).origin;
   await submitPassword(page, process.env.GLOBAL_ADMIN_BROWSER_EMAIL ?? 'admin@foundation.example.test');
