@@ -22,6 +22,20 @@ public sealed class MenuService(SaasStore store, TimeProvider clock)
         bool includeScheduledUnavailable, CancellationToken ct)
     {
         var branch = await BranchManagement(user, tenantId, branchId, ct);
+        return Resolve(branch, includeScheduledUnavailable);
+    }
+
+    public Task<ResolvedMenuCatalog> PublicCatalog(Guid tenantId, Guid branchId, CancellationToken ct) =>
+        store.Run(null, SaasAccess.RequiredId(tenantId), async data =>
+        {
+            var json = await data.Scalar<string>("SELECT menu.public_branch(@tenantId, @branchId)::text",
+                new { tenantId, branchId = SaasAccess.RequiredId(branchId) });
+            var branch = JsonSerializer.Deserialize<MenuBranchManagement>(json!, SaasData.JsonOptions)!;
+            return Resolve(branch, false);
+        }, ct);
+
+    private ResolvedMenuCatalog Resolve(MenuBranchManagement branch, bool includeScheduledUnavailable)
+    {
         var zone = MenuSchedule.Zone(branch.TimeZone);
         var instant = clock.GetUtcNow();
         var roots = branch.Categories.Where(category => category is { Archived: false, ParentId: null })
@@ -38,9 +52,12 @@ public sealed class MenuService(SaasStore store, TimeProvider clock)
                 var local = overrides.GetValueOrDefault(item.Id);
                 var status = local?.SoldOut == true ? "soldOut"
                     : MenuSchedule.IsAvailable(local?.Windows, zone, instant) ? "available" : "scheduledUnavailable";
+                var original = local?.Price ?? item.Price;
+                var offer = MenuOffers.Active(local?.Offer, instant) ?? MenuOffers.Active(item.Offer, instant);
+                var discounted = MenuOffers.Discount(original, offer);
                 return new ResolvedMenuItem(item.Id, item.CategoryId, item.Name, item.SortOrder,
-                    local?.Price ?? item.Price, local?.PreparationMinutes ?? item.PreparationMinutes,
-                    item.Details, status);
+                    discounted, local?.PreparationMinutes ?? item.PreparationMinutes,
+                    item.Details, status, original, discounted, offer);
             })
             .Where(item => includeScheduledUnavailable || item.Status != "scheduledUnavailable")
             .ToArray();
@@ -63,8 +80,8 @@ public sealed class MenuService(SaasStore store, TimeProvider clock)
 
     public Task SaveItem(ClaimsPrincipal user, Guid tenantId, Guid itemId, MenuItemInput input,
         CancellationToken ct) => Write(user, tenantId, """
-            SELECT menu.save_item(@tenantId, @itemId, @categoryId, @name, @sortOrder, @archived, @price,
-                @preparationMinutes, CAST(@details AS jsonb), @version)
+            SELECT menu.save_item_with_offer(@tenantId, @itemId, @categoryId, @name, @sortOrder, @archived, @price,
+                @preparationMinutes, CAST(@details AS jsonb), @version, CAST(@offer AS jsonb))
             """, () => new
         {
             tenantId,
@@ -76,13 +93,14 @@ public sealed class MenuService(SaasStore store, TimeProvider clock)
             price = MenuValidation.Price(input.Price),
             preparationMinutes = MenuValidation.Minutes(input.PreparationMinutes),
             details = JsonSerializer.Serialize(MenuValidation.Details(input.Details), SaasData.JsonOptions),
+            offer = OfferJson(input.Offer),
             version = MenuValidation.Version(input.Version)
         }, ct);
 
     public Task SaveOverride(ClaimsPrincipal user, Guid tenantId, Guid branchId, Guid itemId,
         MenuOverrideInput input, CancellationToken ct) => Write(user, tenantId, """
-            SELECT menu.save_override(@tenantId, @branchId, @itemId, @price, @preparationMinutes,
-                @soldOut, CAST(@windows AS jsonb), @version)
+            SELECT menu.save_override_with_offer(@tenantId, @branchId, @itemId, @price, @preparationMinutes,
+                @soldOut, CAST(@windows AS jsonb), @version, CAST(@offer AS jsonb))
             """, () =>
         {
             MenuSchedule.Validate(input.Windows);
@@ -94,6 +112,7 @@ public sealed class MenuService(SaasStore store, TimeProvider clock)
                 price = input.Price is decimal price ? MenuValidation.Price(price) : (decimal?)null,
                 preparationMinutes = input.PreparationMinutes is int minutes ? MenuValidation.Minutes(minutes) : (int?)null,
                 soldOut = input.SoldOut,
+                offer = OfferJson(input.Offer),
                 windows = input.Windows is null ? null : JsonSerializer.Serialize(input.Windows, SaasData.JsonOptions),
                 version = MenuValidation.Version(input.Version)
             };
@@ -109,6 +128,12 @@ public sealed class MenuService(SaasStore store, TimeProvider clock)
             timeZone = MenuSchedule.Zone(input.TimeZone).Id,
             version = MenuValidation.Version(input.Version)
         }, ct, branchId);
+
+    private static string? OfferJson(MenuOffer? offer)
+    {
+        MenuOffers.Validate(offer);
+        return offer is null ? null : JsonSerializer.Serialize(offer, SaasData.JsonOptions);
+    }
 
     private Task<T> Read<T>(ClaimsPrincipal user, Guid tenantId, string sql, object parameters,
         CancellationToken ct, Guid? branchId = null) => Run(user, tenantId, branchId, async data =>

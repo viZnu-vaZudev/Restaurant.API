@@ -1,8 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { authenticatorCode, checkAccessibility, submitPassword, verificationCode } from './fixture.js';
 
-const ownerEmail = 'owner@saas.example.test';
-const adminEmail = 'admin@foundation.example.test';
+const ownerEmail = `owner-${randomUUID()}@saas.example.test`;
+const adminEmail = process.env.GLOBAL_ADMIN_BROWSER_EMAIL ?? 'admin@foundation.example.test';
 
 test('An owner verifies their address and resumes saved onboarding', async ({ page }, info) => {
   await page.goto('/portal/');
@@ -43,7 +44,9 @@ test('An explicitly permitted Global Admin configures a subscription plan', asyn
   await page.getByRole('button', { name: 'Continue' }).click();
 
   await page.getByRole('button', { name: 'Plans', exact: true }).click();
-  await page.locator('#admin-create-plan-name').fill('Browser annual plan');
+  await page.locator('details').filter({has:page.locator('summary',{hasText:'Create a plan'})}).locator('summary').click();
+  const planName = `Browser annual plan ${Date.now()}`;
+  await page.locator('#admin-create-plan-name').fill(planName);
   await page.locator('#admin-create-plan-tier').fill('Standard');
   await page.locator('#admin-create-plan-billingCycle').selectOption('annual');
   await page.locator('#admin-create-plan-price').fill('429.75');
@@ -53,7 +56,10 @@ test('An explicitly permitted Global Admin configures a subscription plan', asyn
   await page.locator('#admin-create-plan-active').selectOption('true');
   await page.getByRole('button', { name: 'Create plan' }).click();
 
-  const plan = page.getByRole('row', { name: /Browser annual plan/ });
+  await expect(page.getByText('Saved.',{exact:true})).toBeVisible();
+  await page.getByLabel('Search Commercial plans').fill(planName);
+  await page.getByRole('region',{name:'Commercial plans',exact:true}).getByRole('button',{name:'Apply filters',exact:true}).click();
+  const plan = page.getByRole('row').filter({hasText:planName});
   await expect.poll(async () => {
     if (await plan.isVisible()) return 'Plan listed';
     const errors = await page.getByRole('alert').allTextContents();
@@ -63,7 +69,10 @@ test('An explicitly permitted Global Admin configures a subscription plan', asyn
   await expect(plan).toContainText(/annual/i);
   await expect(plan).toContainText('429.75');
   await expect(plan).toContainText('21');
-  await expect(plan).toContainText(/aiRequests.*250/);
+  await plan.getByRole('button',{name:'Manage plan',exact:true}).click();
+  await expect(page.getByRole('heading',{name:planName+' details'})).toBeVisible();
+  await expect(page.getByText('aiRequests',{exact:true})).toBeVisible();
+  await expect(page.locator('.ga-plan-detail')).toContainText('250');
   await checkAccessibility(page);
   await page.screenshot({ path: info.outputPath('saas-plan.png') });
 });

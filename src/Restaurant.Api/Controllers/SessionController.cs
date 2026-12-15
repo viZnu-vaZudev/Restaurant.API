@@ -33,11 +33,21 @@ public sealed class SessionController(
             : Ok(new FoundationSession(false, null));
 
     [HttpGet("login")]
-    public async Task<IActionResult> Login([FromQuery] string? app, CancellationToken cancellationToken)
+    public async Task<IActionResult> Login([FromQuery] string? app, [FromQuery] string? returnUrl, CancellationToken cancellationToken)
     {
         if (!FoundationAccess.TryParseApp(app, out var target))
         {
             return InvalidApp();
+        }
+
+        var landingPath = target.LandingPath();
+        if (returnUrl is not null)
+        {
+            if (!IsAppReturn(returnUrl, landingPath))
+            {
+                return Problem(statusCode: StatusCodes.Status400BadRequest, title: "Invalid return URL");
+            }
+            landingPath = returnUrl;
         }
 
         if (!settings.HasDatabase || settings.BffSecret is null)
@@ -62,7 +72,7 @@ public sealed class SessionController(
             return Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Sign-in unavailable");
         }
 
-        return Challenge(new AuthenticationProperties { RedirectUri = target.LandingPath() },
+        return Challenge(new AuthenticationProperties { RedirectUri = new Uri(settings.PublicOrigin, landingPath).AbsoluteUri },
             FoundationIdentitySettings.OidcScheme);
     }
 
@@ -116,6 +126,24 @@ public sealed class SessionController(
 
     private ObjectResult InvalidApp() =>
         Problem(statusCode: StatusCodes.Status400BadRequest, title: "Unknown application");
+
+    private static bool IsAppReturn(string value, string landingPath)
+    {
+        if (value.Length is 0 or > 4096 || value.Any(character => char.IsControl(character) || character == '\\') ||
+            !value.StartsWith(landingPath.TrimEnd('/'), StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var path = value.Split('?', '#')[0];
+        // Reject encoded path separators and dot segments before URI normalization can change the app boundary.
+        var decodedPath = Uri.UnescapeDataString(path);
+        if (decodedPath != path || path.Split('/').Any(segment => segment is "." or ".."))
+        {
+            return false;
+        }
+        return path == landingPath.TrimEnd('/') || path.StartsWith(landingPath, StringComparison.Ordinal);
+    }
 }
 
 public sealed record FoundationSession(bool Authenticated, string? DisplayName);

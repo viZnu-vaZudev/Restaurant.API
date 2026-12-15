@@ -164,9 +164,37 @@ BEGIN
     END;
     IF menu.read_branch(restaurant_a, branch_a)->'overrides' IS DISTINCT FROM jsonb_build_array(
         jsonb_build_object('itemId', item_id, 'price', NULL, 'preparationMinutes', NULL, 'soldOut', NULL,
-            'windows', NULL, 'version', 2)) THEN
+            'windows', NULL, 'version', 2, 'offer', NULL)) THEN
         RAISE EXCEPTION 'Clearing an override did not preserve nullable inheritance and version';
     END IF;
+
+    PERFORM set_config('restaurant.user_id', owner_id::text, true);
+    PERFORM menu.save_item_with_offer(restaurant_a, item_id, child_id, 'Offer dish', 0, false, 80, 25, details, 1,
+        '{"kind":"percentage","value":25,"startsAt":"2026-01-01T00:00:00Z","endsAt":"2027-01-01T00:00:00Z"}');
+    PERFORM menu.save_override_with_offer(restaurant_a, branch_a, item_id, 100, NULL, NULL, NULL, 2,
+        '{"kind":"fixed","value":20,"startsAt":"2026-01-01T00:00:00Z","endsAt":"2027-01-01T00:00:00Z"}');
+    BEGIN
+        PERFORM menu.save_override_with_offer(restaurant_a, branch_a, item_id, 100, NULL, NULL, NULL, 3,
+            '{"kind":"percentage","value":101,"startsAt":"2026-01-01T00:00:00Z","endsAt":"2027-01-01T00:00:00Z"}');
+        RAISE EXCEPTION 'Invalid offer accepted';
+    EXCEPTION WHEN invalid_parameter_value THEN NULL;
+    END;
+    PERFORM set_config('restaurant.user_id', '', true);
+    resolved := menu.public_branch(restaurant_a, branch_a);
+    IF resolved#>>'{items,0,offer,value}' <> '25' OR resolved#>>'{overrides,0,offer,value}' <> '20' THEN
+        RAISE EXCEPTION 'Anonymous read lost saved offers';
+    END IF;
+    BEGIN
+        PERFORM menu.public_branch(restaurant_a, foreign_branch);
+        RAISE EXCEPTION 'Anonymous read crossed branch tenant';
+    EXCEPTION WHEN no_data_found THEN NULL;
+    END;
+    BEGIN
+        PERFORM menu.public_branch(restaurant_b, foreign_branch);
+        RAISE EXCEPTION 'Anonymous read crossed scoped tenant';
+    EXCEPTION WHEN no_data_found THEN NULL;
+    END;
+    PERFORM set_config('restaurant.user_id', writer_id::text, true);
 
     PERFORM set_config('restaurant.branch_id', branch_b::text, true);
     BEGIN
