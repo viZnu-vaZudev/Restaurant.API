@@ -1,0 +1,12 @@
+{
+  "profiles": {
+    "Restaurant.Api": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "applicationUrl": "https://localhost:7044;http://localhost:59778"
+    }
+  }
+}

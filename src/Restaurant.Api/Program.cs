@@ -41,6 +41,11 @@ else
 builder.Services.AddScoped<IFoundationRepository, FoundationRepository>();
 builder.Services.AddSingleton<RuntimeDatabaseGuard>();
 builder.Services.AddControllersWithViews();
+if (builder.Environment.IsDevelopment())
+{
+    builder.Services.AddEndpointsApiExplorer();
+    builder.Services.AddSwaggerGen();
+}
 builder.Services.AddProblemDetails(options =>
 {
     options.CustomizeProblemDetails = context =>
@@ -155,6 +160,13 @@ app.Use(async (context, next) =>
 });
 app.UseAuthentication();
 app.UseAuthorization();
+
+if (app.Environment.IsDevelopment())
+{
+    app.UseSwagger();
+    app.UseSwaggerUI();
+}
+
 app.MapControllers();
 
 if (app.Environment.IsDevelopment())

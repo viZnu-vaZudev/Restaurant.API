@@ -4,8 +4,10 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <UserSecretsId>07251ce1-f6b4-4901-9a9e-ea5d42a7760a</UserSecretsId>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Swashbuckle.AspNetCore" Version="11.0.1" />
     <ProjectReference Include="../Modules/Restaurant.Modules.Foundation/Restaurant.Modules.Foundation.csproj" />
     <ProjectReference Include="../Modules/Restaurant.Modules.Saas/Restaurant.Modules.Saas.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.15" />
