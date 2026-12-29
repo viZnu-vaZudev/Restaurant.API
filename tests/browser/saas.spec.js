@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { authenticatorCode, checkAccessibility, submitPassword, verificationCode } from './fixture.js';
+import { authenticatorCode, checkAccessibility, submitPassword, verificationCode, navigateGlobalAdmin } from './fixture.js';
 
 const ownerEmail = `owner-${randomUUID()}@saas.example.test`;
 const adminEmail = process.env.GLOBAL_ADMIN_BROWSER_EMAIL ?? 'admin@foundation.example.test';
@@ -43,7 +43,7 @@ test('An explicitly permitted Global Admin configures a subscription plan', asyn
   await page.getByLabel('Authenticator code').fill(authenticatorCode(process.env.FOUNDATION_BROWSER_TOTP));
   await page.getByRole('button', { name: 'Continue' }).click();
 
-  await page.getByRole('button', { name: 'Plans', exact: true }).click();
+  await navigateGlobalAdmin(page, 'Plans');
   await page.locator('details').filter({has:page.locator('summary',{hasText:'Create a plan'})}).locator('summary').click();
   const planName = `Browser annual plan ${Date.now()}`;
   await page.locator('#admin-create-plan-name').fill(planName);

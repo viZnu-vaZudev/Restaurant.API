@@ -1,15 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { submitPassword, submitAuthenticator, checkAccessibility, openSignIn, submitIdentityForm, authenticatorCode, restaurantOwner, csrf, verificationCode } from './fixture.js';
+import { submitPassword, submitAuthenticator, checkAccessibility, openSignIn, submitIdentityForm, authenticatorCode, restaurantOwner, csrf, verificationCode, navigateGlobalAdmin as navigate } from './fixture.js';
 
-async function navigate(page, label) {
-  await expect(page.getByRole('button',{name:/Menu$/,includeHidden:true})).toBeAttached();
-  const menu = page.getByRole('button', {name:/Menu$/});
-  if (await menu.isVisible()) {
-    await menu.click();
-    await page.getByRole('dialog',{name:'Administration navigation'}).getByRole('button',{name:label,exact:true}).click();
-  } else await page.getByRole('complementary',{name:'Global Admin sidebar'}).getByRole('button',{name:label,exact:true}).click();
-}
 
 test('Global Admin uses real HTTPS password and MFA and retains the UI destination', async ({page,context}, info) => {
   test.setTimeout(600_000);
