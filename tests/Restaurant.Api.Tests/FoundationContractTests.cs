@@ -14,6 +14,27 @@ namespace Restaurant.Api.Tests;
 public sealed class FoundationContractTests(WebApplicationFactory<Program> factory)
     : IClassFixture<WebApplicationFactory<Program>>
 {
+    [Theory]
+    [InlineData("identity_app=globalAdmin", true)]
+    [InlineData("identity_app=globalAdmin-light", true)]
+    [InlineData("identity_app=globalAdmin-dark", true)]
+    [InlineData("identity_app=portal", false)]
+    [InlineData("identity_app=unknown", false)]
+    [InlineData("identity_app=globalAdmin%22%20onload%3Dalert(1)", false)]
+    [InlineData("identity_app=globalAdmin&identity_app=portal", false)]
+    [InlineData("test=1", false)]
+    public async Task Identity_presentation_hint_is_allowlisted_and_preserved(string query, bool globalAdmin)
+    {
+        using var client = CreateClient();
+        var returnUrl = "/connect/authorize?" + query;
+        using var response = await client.GetAsync("/identity/sign-in?returnUrl=" + Uri.EscapeDataString(returnUrl));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var html = await response.Content.ReadAsStringAsync();
+        Assert.Contains(globalAdmin ? "class=\"identity-page identity-global-admin" : "class=\"identity-page\"", html);
+        Assert.Contains(System.Net.WebUtility.HtmlEncode(returnUrl), html);
+        Assert.Contains("name=\"__RequestVerificationToken\"", html);
+    }
+
     [Fact]
     public async Task Missing_database_reports_unavailable_with_matching_correlation()
     {
@@ -57,6 +78,7 @@ public sealed class FoundationContractTests(WebApplicationFactory<Program> facto
     [InlineData("/identity/sign-in?returnUrl=https://untrusted.example")]
     [InlineData("/identity/sign-in?returnUrl=%2F%2Funtrusted.example")]
     [InlineData("/identity/mfa?returnUrl=https://untrusted.example")]
+    [InlineData("/identity/mfa?returnUrl=%2Fconnect%2Fauthorize%3Fidentity_app%3DglobalAdmin")]
     [InlineData("/api/v1/session/login?app=globalAdmin&returnUrl=%2Fportal%2F")]
     [InlineData("/api/v1/session/login?app=globalAdmin&returnUrl=%2F%2Funtrusted.example")]
     public async Task Invalid_app_or_return_url_is_rejected_without_redirect(string route)
