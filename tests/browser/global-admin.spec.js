@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { submitPassword, submitAuthenticator, checkAccessibility, openSignIn, submitIdentityForm, authenticatorCode, restaurantOwner, csrf } from './fixture.js';
+import { submitPassword, submitAuthenticator, checkAccessibility, openSignIn, submitIdentityForm, authenticatorCode, restaurantOwner, csrf, verificationCode } from './fixture.js';
 
 async function navigate(page, label) {
   await expect(page.getByRole('button',{name:/Menu$/,includeHidden:true})).toBeAttached();
@@ -199,7 +199,7 @@ test('Global Admin enforces explicit navigation and API permissions', async ({pa
   for(const route of ['dashboard','tenants/page','plans/page','subscriptions/page','payments/page','reports/revenue','tenants/export','reports/revenue/export']) expect((await page.request.get('/api/v1/saas/admin/'+route)).status()).toBe(403);
 });
 
-test('Global Admin permission selector fits 320px and restores keyboard focus', async ({page},info) => {
+test('Global Admin permission selector fits 320px and restores keyboard focus', async ({page,request},info) => {
   test.setTimeout(120_000);
   await page.setViewportSize({width:320,height:740});
   await page.goto('/global-admin/');
@@ -224,8 +224,29 @@ test('Global Admin permission selector fits 320px and restores keyboard focus', 
   await page.keyboard.press('Escape');
   await expect(dialog).not.toBeVisible();
   await expect(trigger).toBeFocused();
+  const paginationPrefix='QA pagination '+randomUUID();
+  const signupHeaders=await csrf(request);
+  for(let index=0;index<6;index++) {
+    const email='qa-pagination-'+randomUUID()+'@example.invalid';
+    const signup=await request.post('/api/v1/saas/signup',{
+      headers:signupHeaders,
+      data:{name:paginationPrefix+' '+index,email,requestId:randomUUID()},
+    });
+    expect(signup.status()).toBe(204);
+    let token;
+    await expect.poll(async()=>{
+      token=await verificationCode(email);
+      return Boolean(token);
+    }).toBe(true);
+    const verify=await request.post('/api/v1/saas/signup/verify',{
+      headers:signupHeaders,
+      data:{token,displayName:'Browser pagination fixture owner',password:process.env.FOUNDATION_BROWSER_PASSWORD},
+    });
+    expect(verify.status()).toBe(204);
+  }
   await navigate(page,'Tenants and branches');
   const tenants=page.getByRole('region',{name:'Restaurants',exact:true});
+  await tenants.getByLabel('Search Restaurants').fill(paginationPrefix);
   await tenants.getByLabel('Rows per page').selectOption('5');
   await tenants.getByRole('button',{name:'Apply filters',exact:true}).click();
   await expect(tenants.locator('[role=rowgroup]').last().getByRole('row')).toHaveCount(5);
