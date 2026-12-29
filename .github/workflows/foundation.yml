@@ -10,6 +10,7 @@ on:
       - 'feature/m02-enh-01-access-management'
       - 'feature/module-04-offers-public-menu'
       - 'feature/global-admin-integrated'
+      - 'feature/global-admin-lavender'
       - 'main'
   pull_request:
     branches:
@@ -88,15 +89,15 @@ jobs:
           candidate=false
           if [[ "$API_REPOSITORY" == vvvazudev-dev/Restaurant.API ]]; then
             case "$API_REF" in
-              refs/heads/feature/module-01-foundation|refs/heads/feature/module-02-saas-management|refs/heads/feature/module-03-restaurant-management|refs/heads/feature/module-04-menu-management|refs/heads/feature/m02-enh-01-access-management|refs/heads/feature/module-04-offers-public-menu|refs/heads/feature/global-admin-integrated)
+              refs/heads/feature/module-01-foundation|refs/heads/feature/module-02-saas-management|refs/heads/feature/module-03-restaurant-management|refs/heads/feature/module-04-menu-management|refs/heads/feature/m02-enh-01-access-management|refs/heads/feature/module-04-offers-public-menu|refs/heads/feature/global-admin-integrated|refs/heads/feature/global-admin-lavender)
                 repository=vvvazudev-dev/Restaurant.UI
                 ref="${API_REF#refs/heads/}"
                 candidate=true ;;
             esac
           fi
-          if [[ "$EVENT_NAME" == pull_request && "$PR_HEAD_REPOSITORY" == vvvazudev-dev/Restaurant.API && "$PR_HEAD_REF" == feature/global-admin-integrated ]]; then
+          if [[ "$EVENT_NAME" == pull_request && "$PR_HEAD_REPOSITORY" == vvvazudev-dev/Restaurant.API && ( "$PR_HEAD_REF" == feature/global-admin-integrated || "$PR_HEAD_REF" == feature/global-admin-lavender ) ]]; then
             repository=vvvazudev-dev/Restaurant.UI
-            ref=feature/global-admin-integrated
+            ref="$PR_HEAD_REF"
             candidate=true
           fi
           echo "repository=$repository" >> "$GITHUB_OUTPUT"
@@ -325,7 +326,7 @@ jobs:
             certutil -A -d "sql:$nss_path" -n restaurant-foundation-test -t 'C,,' \
               -i "$RUNNER_TEMP/foundation-ca.crt"
             trap 'kill "$api_pid" "$crl_pid" 2>/dev/null || true; certutil -D -d "sql:$nss_path" -n restaurant-foundation-test' EXIT
-            GLOBAL_ADMIN_BROWSER_EMAIL=admin@foundation.example.test NODE_EXTRA_CA_CERTS="$RUNNER_TEMP/foundation-ca.crt" npm --prefix tests/browser test -- --grep-invert 'Global Admin uses real HTTPS|Global Admin enforces explicit navigation'
+            GLOBAL_ADMIN_BROWSER_EMAIL=admin@foundation.example.test NODE_EXTRA_CA_CERTS="$RUNNER_TEMP/foundation-ca.crt" npm --prefix tests/browser test -- --grep-invert 'global-admin\.spec\.js'
             NODE_EXTRA_CA_CERTS="$RUNNER_TEMP/foundation-ca.crt" npm --prefix tests/browser test -- global-admin.spec.js
           fi
       - uses: actions/upload-artifact@v4
