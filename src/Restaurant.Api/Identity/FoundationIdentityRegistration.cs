@@ -202,6 +202,17 @@ public static class FoundationIdentityRegistration
                 options.Events.OnRedirectToIdentityProvider = context =>
                 {
                     context.ProtocolMessage.RedirectUri = settings.CallbackUri.AbsoluteUri;
+                    // Presentation only: never used for application access or claims.
+                    if (context.Properties.Items.TryGetValue("identity-app", out var app) && app == "globalAdmin")
+                    {
+                        var theme = context.Request.Cookies["easymenu-admin-theme"];
+                        context.ProtocolMessage.SetParameter("identity_app", theme switch
+                        {
+                            "light" => "globalAdmin-light",
+                            "dark" => "globalAdmin-dark",
+                            _ => "globalAdmin"
+                        });
+                    }
                     return Task.CompletedTask;
                 };
                 options.Events.OnAuthorizationCodeReceived = context =>

@@ -41,6 +41,8 @@ public sealed class FoundationRedirectTests
         Assert.Equal(StatusCodes.Status302Found, http.Response.StatusCode);
         var query = QueryHelpers.ParseQuery(new Uri(http.Response.Headers.Location.ToString()).Query);
         Assert.Equal(expectedOrigin + "signin-oidc", query["redirect_uri"].ToString());
+        if (app == "globalAdmin") Assert.Equal("globalAdmin", query["identity_app"].ToString());
+        else Assert.False(query.ContainsKey("identity_app"));
         Assert.Equal("S256", query["code_challenge_method"].ToString());
         Assert.False(string.IsNullOrEmpty(query["code_challenge"]));
         var options = factory.Services.GetRequiredService<IOptionsMonitor<OpenIdConnectOptions>>()
@@ -52,6 +54,26 @@ public sealed class FoundationRedirectTests
             Assert.Contains("; secure", cookie!, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("; httponly", cookie!, StringComparison.OrdinalIgnoreCase);
         });
+    }
+
+    [Theory]
+    [InlineData("light", "globalAdmin-light")]
+    [InlineData("dark", "globalAdmin-dark")]
+    [InlineData("invalid", "globalAdmin")]
+    public async Task Identity_theme_cookie_is_cosmetic_and_allowlisted(string theme, string expected)
+    {
+        using var factory = CreateFactory(null);
+        var options = factory.Services.GetRequiredService<IOptionsMonitor<OpenIdConnectOptions>>()
+            .Get(FoundationIdentitySettings.OidcScheme);
+        var http = new DefaultHttpContext();
+        http.Request.Headers.Cookie = "easymenu-admin-theme=" + theme;
+        var properties = new AuthenticationProperties();
+        properties.Items["identity-app"] = "globalAdmin";
+        var context = new RedirectContext(http,
+            new AuthenticationScheme(FoundationIdentitySettings.OidcScheme, null, typeof(OpenIdConnectHandler)),
+            options, properties) { ProtocolMessage = new OpenIdConnectMessage() };
+        await options.Events.RedirectToIdentityProvider(context);
+        Assert.Equal(expected, context.ProtocolMessage.GetParameter("identity_app"));
     }
 
     [Theory]

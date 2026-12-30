@@ -72,7 +72,13 @@ public sealed class SessionController(
             return Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Sign-in unavailable");
         }
 
-        return Challenge(new AuthenticationProperties { RedirectUri = new Uri(settings.PublicOrigin, landingPath).AbsoluteUri },
+        var properties = new AuthenticationProperties { RedirectUri = new Uri(settings.PublicOrigin, landingPath).AbsoluteUri };
+        if (target == FoundationApp.GlobalAdmin)
+        {
+            properties.Items["identity-app"] = "globalAdmin";
+        }
+
+        return Challenge(properties,
             FoundationIdentitySettings.OidcScheme);
     }
 

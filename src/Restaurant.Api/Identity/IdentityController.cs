@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.WebUtilities;
 using Restaurant.Modules.Foundation.Domain;
 using Restaurant.Modules.Foundation.Identity;
 using Restaurant.Modules.Foundation.Infrastructure;
@@ -119,6 +120,16 @@ public sealed class IdentityController(
     private ContentResult Page(string title, string action, string returnUrl, bool mfa, bool failure = false)
     {
         Response.Headers.ContentSecurityPolicy = "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+        // The validated issuer return URL carries a cosmetic allowlisted hint through password and MFA.
+        var query = QueryHelpers.ParseQuery(returnUrl[(returnUrl.IndexOf('?') + 1)..]);
+        var hint = query.TryGetValue("identity_app", out var app) && app.Count == 1 ? app[0] : null;
+        var bodyClass = hint switch
+        {
+            "globalAdmin" => "identity-page identity-global-admin",
+            "globalAdmin-light" => "identity-page identity-global-admin theme-explicit-light",
+            "globalAdmin-dark" => "identity-page identity-global-admin theme-explicit-dark",
+            _ => "identity-page"
+        };
         var antiforgeryTokens = antiforgery.GetAndStoreTokens(HttpContext);
         var fields = mfa
             ? """
@@ -143,7 +154,7 @@ public sealed class IdentityController(
               <title>{{title}} | Restaurant</title>
               <link rel="stylesheet" href="/identity-assets/foundation.css">
             </head>
-            <body class="identity-page">
+            <body class="{{bodyClass}}">
             <main aria-labelledby="identity-title">
               <p class="ga-eyebrow">EasyMenu administration</p>
               <h1 id="identity-title">{{title}}</h1>

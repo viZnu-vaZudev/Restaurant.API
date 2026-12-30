@@ -155,3 +155,12 @@ export async function restaurantOwner(page, email, restaurantName) {
   const { id: tenantId } = (await tenants.json()).items[0];
   return tenantId;
 }
+
+export async function navigateGlobalAdmin(page, label) {
+  await expect(page.getByRole('button',{name:/Menu$/,includeHidden:true})).toBeAttached();
+  const menu = page.getByRole('button', {name:/Menu$/});
+  if (await menu.isVisible()) {
+    await menu.click();
+    await page.getByRole('dialog',{name:'Administration navigation'}).getByRole('button',{name:label,exact:true}).click();
+  } else await page.getByRole('complementary',{name:'Global Admin sidebar'}).getByRole('button',{name:label,exact:true}).click();
+}
